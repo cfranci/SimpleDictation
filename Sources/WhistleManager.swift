@@ -9,16 +9,7 @@ final class WhistleManager {
     private(set) var isLoaded = false
     private let lock = NSRecursiveLock()
 
-    private func log(_ msg: String) {
-        NSLog("[SimpleDictation] Whistle: %@", msg)
-        let line = "\(Date()): Whistle: \(msg)\n"
-        let path = "/tmp/simpledictation.log"
-        if let h = FileHandle(forWritingAtPath: path) {
-            h.seekToEndOfFile(); h.write(line.data(using: .utf8)!); h.closeFile()
-        } else {
-            FileManager.default.createFile(atPath: path, contents: line.data(using: .utf8))
-        }
-    }
+    private func log(_ msg: String) { Log.write("Whistle: \(msg)") }
 
     /// True once whistle.cact is in the app bundle (always, since it's a resource).
     var isModelLocal: Bool {
@@ -51,22 +42,42 @@ final class WhistleManager {
     /// Transcribe 16 kHz mono float PCM in [-1, 1]. `language` is "en"/"de"/… or
     /// nil to auto-detect. Silence/steady noise returns an empty string.
     func transcribe(samples: [Float], language: String? = nil, keywords: String? = nil) -> String {
+        guard let json = run(samples: samples, language: language, keywords: keywords, wordTimes: false) else { return "" }
+        return Self.extractText(json)
+    }
+
+    /// Same transcription, plus when each word was spoken. TakeFinisher uses
+    /// the timings to find where the speech really ends. The words are the
+    /// same with or without timings (checked on 39 real takes).
+    func transcribeTimed(samples: [Float], language: String? = nil, keywords: String? = nil) -> (text: String, words: [TakeFinisher.Word]) {
+        guard let json = run(samples: samples, language: language, keywords: keywords, wordTimes: true),
+              let data = json.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return ("", []) }
+        let words = ((obj["words"] as? [[String: Any]]) ?? []).compactMap { w -> TakeFinisher.Word? in
+            guard let text = w["word"] as? String, let start = w["start"] as? Double, let end = w["end"] as? Double else { return nil }
+            return TakeFinisher.Word(text: text, start: start, end: end)
+        }
+        return (((obj["text"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines), words)
+    }
+
+    private func run(samples: [Float], language: String?, keywords: String?, wordTimes: Bool) -> String? {
         lock.lock(); defer { lock.unlock() }
-        guard load() else { return "" }
-        var out = [CChar](repeating: 0, count: 1 << 16)   // 64 KB — plenty for a 30 s window
+        guard load() else { return nil }
+        // Word timings add about 60 bytes a word; 512 KB covers well over an hour.
+        var out = [CChar](repeating: 0, count: wordTimes ? 1 << 19 : 1 << 16)
         let n: Int32 = samples.withUnsafeBufferPointer { buf in
             withOptionalCString(language) { langPtr in
                 withOptionalCString(keywords) { kwPtr in
                     needle_transcribe(buf.baseAddress, Int32(buf.count),
-                                      langPtr, kwPtr, 0, &out, Int32(out.count))
+                                      langPtr, kwPtr, wordTimes ? 1 : 0, &out, Int32(out.count))
                 }
             }
         }
         guard n >= 0 else {
             log("transcribe failed: \(lastError())")
-            return ""
+            return nil
         }
-        return Self.extractText(String(cString: out))
+        return String(cString: out)
     }
 
     private func lastError() -> String {

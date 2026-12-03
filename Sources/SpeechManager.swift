@@ -155,6 +155,29 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         }
     }
 
+    // MARK: - Apple speech stays on this Mac
+
+    /// Off unless the user turns it on (Settings, or
+    /// `defaults write com.simpledictation.app allowServerSpeech -bool YES`).
+    static let allowServerSpeechKey = "allowServerSpeech"
+    static var allowServerSpeech: Bool { UserDefaults.standard.bool(forKey: allowServerSpeechKey) }
+
+    /// Keeps Apple's recognizer on-device. The site promises "your voice never
+    /// leaves your Mac"; these requests used to set
+    /// `requiresOnDeviceRecognition = false`, which lets macOS send the audio
+    /// to Apple whenever it prefers to. Returns false when this language has
+    /// no on-device model and the user has not allowed Apple's servers, in
+    /// which case the caller must not start the request.
+    static func keepOnDevice(_ request: SFSpeechRecognitionRequest, recognizer: SFSpeechRecognizer) -> Bool {
+        if recognizer.supportsOnDeviceRecognition {
+            request.requiresOnDeviceRecognition = true
+            return true
+        }
+        guard allowServerSpeech else { return false }
+        request.requiresOnDeviceRecognition = false
+        return true
+    }
+
     // MARK: - Live caption recognizer (parallel, non-Apple engines)
 
     /// Start a lightweight Apple recognizer purely to stream live caption text
@@ -173,20 +196,23 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         }
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        // Allow server fallback so partials stream smoothly word-by-word
-        // (on-device delivers delayed/chunky results and fails when Siri is off).
-        request.requiresOnDeviceRecognition = false
+        // Captions are a convenience, so with no on-device model for this
+        // language they are simply skipped rather than sent to Apple.
+        guard SpeechManager.keepOnDevice(request, recognizer: recognizer) else {
+            slog("Caption recognizer skipped (no on-device model for \(currentLocale), server speech not allowed)")
+            return
+        }
         request.contextualStrings = TextPolish.vocabulary
         request.addsPunctuation = true
         captionRecognizer = recognizer
         captionRequest = request
-        slog("Caption recognizer started (server-allowed, punctuation on)")
+        slog("Caption recognizer started (onDevice=\(request.requiresOnDeviceRecognition ? 1 : 0), punctuation on)")
         captionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
             guard let self = self else { return }
             if let result = result {
                 let text = result.bestTranscription.formattedString
                 if !text.isEmpty {
-                    self.slog("CaptionLive(final=\(result.isFinal ? 1 : 0)): \(text)")
+                    Log.text("CaptionLive(final=\(result.isFinal ? 1 : 0))", text)
                     self.lastCaptionText = text
                     self.onCaptionText?(text, result.isFinal)
                 }
@@ -352,18 +378,7 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         engineMode.hasPrefix("moonshine-")
     }
 
-    private func slog(_ msg: String) {
-        NSLog("[SimpleDictation] %@", msg)
-        let line = "\(Date()): \(msg)\n"
-        let path = "/tmp/simpledictation.log"
-        if let handle = FileHandle(forWritingAtPath: path) {
-            handle.seekToEndOfFile()
-            handle.write(line.data(using: .utf8)!)
-            handle.closeFile()
-        } else {
-            FileManager.default.createFile(atPath: path, contents: line.data(using: .utf8))
-        }
-    }
+    private func slog(_ msg: String) { Log.write(msg) }
 
     // MARK: - Engine readiness
 
@@ -471,7 +486,13 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         }
 
         recognitionRequest.shouldReportPartialResults = true
-        recognitionRequest.requiresOnDeviceRecognition = false
+        guard SpeechManager.keepOnDevice(recognitionRequest, recognizer: recognizer) else {
+            slog("Apple Speech not started: no on-device model for \(currentLocale) and server speech is not allowed")
+            audioEngine = nil
+            self.recognitionRequest = nil
+            onCaptionText?("This language needs Apple's servers. Allow that in Settings, or pick another engine.", true)
+            return
+        }
         recognitionRequest.contextualStrings = TextPolish.vocabulary
         if #available(macOS 13.0, *) {
             recognitionRequest.addsPunctuation = true
@@ -518,7 +539,7 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
                 guard let self = self else { return }
 
                 if let result = result {
-                    NSLog("[SimpleDictation] Got result: %@, isFinal: %d", result.bestTranscription.formattedString, result.isFinal)
+                    Log.text("Got result (final=\(result.isFinal ? 1 : 0))", result.bestTranscription.formattedString)
                     self.recognizedText = result.bestTranscription.formattedString
                 }
 
@@ -544,7 +565,7 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
 
                         if !self.recognizedText.isEmpty && !self.hasPasted {
                             if self.isSilenceHallucination(self.recognizedText) {
-                                NSLog("[SimpleDictation] Suppressed silence hallucination: '%@'", self.recognizedText)
+                                Log.text("Suppressed silence hallucination", self.recognizedText)
                             } else {
                                 self.hasPasted = true
                                 self.onTextRecognized?(self.recognizedText)
@@ -553,7 +574,7 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
                     } else {
                         // Auto-finalized — save accumulated text and restart recognition
                         let accumulated = self.recognizedText
-                        NSLog("[SimpleDictation] Auto-finalized, restarting recognition. Accumulated: %@", accumulated)
+                        Log.text("Auto-finalized, restarting recognition. Accumulated", accumulated)
                         self.appleAccumulatedText = (self.appleAccumulatedText.isEmpty ? "" : self.appleAccumulatedText + " ") + accumulated
                         self.restartAppleRecognition()
                     }
@@ -606,7 +627,7 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
                 (recognizedText.isEmpty ? appleAccumulatedText : appleAccumulatedText + " " + recognizedText)
             if !fullText.isEmpty && !hasPasted {
                 if isSilenceHallucination(fullText) {
-                    NSLog("[SimpleDictation] Suppressed silence hallucination: '%@'", fullText)
+                    Log.text("Suppressed silence hallucination", fullText)
                 } else {
                     hasPasted = true
                     recognizedText = fullText
@@ -651,7 +672,7 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         // so buffers immediately flow to the new request with no gap.
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        request.requiresOnDeviceRecognition = false
+        guard SpeechManager.keepOnDevice(request, recognizer: recognizer) else { return }
         request.contextualStrings = TextPolish.vocabulary
         if #available(macOS 13.0, *) {
             request.addsPunctuation = true
@@ -684,7 +705,7 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
                         (self.recognizedText.isEmpty ? self.appleAccumulatedText : self.appleAccumulatedText + " " + self.recognizedText)
                     if !fullText.isEmpty && !self.hasPasted {
                         if self.isSilenceHallucination(fullText) {
-                            NSLog("[SimpleDictation] Suppressed silence hallucination: '%@'", fullText)
+                            Log.text("Suppressed silence hallucination", fullText)
                         } else {
                             self.hasPasted = true
                             self.recognizedText = fullText
@@ -693,7 +714,7 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
                     }
                 } else {
                     let accumulated = self.recognizedText
-                    NSLog("[SimpleDictation] Auto-finalized again, restarting. Accumulated: %@", accumulated)
+                    Log.text("Auto-finalized again, restarting. Accumulated", accumulated)
                     self.appleAccumulatedText = (self.appleAccumulatedText.isEmpty ? "" : self.appleAccumulatedText + " ") + accumulated
                     self.restartAppleRecognition()
                 }
@@ -818,7 +839,14 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         isProcessing = true
         DispatchQueue.global(qos: .userInteractive).async { [weak self] in
             guard let self = self else { return }
-            let text = self.whistleManager.transcribe(samples: samples, language: self.whistleLanguageCode, keywords: SpeechManager.whistleKeywords)
+            let language = self.whistleLanguageCode
+            let keywords = SpeechManager.whistleKeywords
+            // Drops takes with no speech and cuts a silent tail before the
+            // final transcription, so the engine has nothing to invent words for.
+            let outcome = TakeFinisher.finish(samples: samples) { audio in
+                self.whistleManager.transcribeTimed(samples: audio, language: language, keywords: keywords)
+            }
+            let text = outcome.text
             // Keep the most recent take (this Mac only, overwritten each time)
             // so a garbled transcript can be replayed against the engine.
             SpeechManager.saveLastTake(samples)
@@ -827,16 +855,16 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
                 TakeArchive.save(samples: samples, engine: self.engineMode, raw: text,
                                  delivered: SpeechManager.cleanTranscript(text),
                                  caption: self.lastCaptionText, mic: mic,
-                                 keywords: TextPolish.vocabulary)
+                                 keywords: TextPolish.vocabulary, note: outcome.note)
             }
-            self.slog("Whistle take: \(String(format: "%.1f", Double(samples.count) / 16000))s -> \(text.count) chars")
+            self.slog("Whistle take: \(String(format: "%.1f", Double(samples.count) / 16000))s -> \(text.count) chars (\(outcome.note))")
             DispatchQueue.main.async {
-                guard !text.isEmpty, !self.isSilenceHallucination(text) else {
+                guard !text.isEmpty else {
                     self.isProcessing = false
                     return
                 }
                 self.recognizedText = text
-                NSLog("[SimpleDictation] Whistle final: %@", text)
+                Log.text("Whistle final", text)
                 DispatchQueue.global(qos: .userInteractive).async {
                     if wasIncremental && oldPastedCount > 0 {
                         self.deleteAndPaste(text)
@@ -956,11 +984,11 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
                     self.isIncrementalTranscribing = false
                     guard self.whisperSessionID == sessionID, self.isRecording, !text.isEmpty else { return }
                     guard !self.isSilenceHallucination(text) else {
-                        NSLog("[SimpleDictation] Whistle incremental: suppressed hallucination '%@'", text)
+                        Log.text("Whistle incremental: suppressed hallucination", text)
                         return
                     }
                     self.recognizedText = text
-                    NSLog("[SimpleDictation] Whistle incremental: %@", text)
+                    Log.text("Whistle incremental", text)
                     self.deleteAndPaste(text)
                 }
             }
@@ -977,11 +1005,11 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
                 guard self.whisperSessionID == sessionID, self.isRecording, !text.isEmpty else { return }
 
                 guard !self.isSilenceHallucination(text) else {
-                    NSLog("[SimpleDictation] Whisper incremental: suppressed hallucination '%@'", text)
+                    Log.text("Whisper incremental: suppressed hallucination", text)
                     return
                 }
                 self.recognizedText = text
-                NSLog("[SimpleDictation] Whisper incremental: %@", text)
+                Log.text("Whisper incremental", text)
 
                 // Delete old text and replace with full new transcription
                 self.deleteAndPaste(text)
@@ -1028,8 +1056,19 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         let langCode = whisperLanguageCode
         let wasIncremental = incrementalActive
         let oldPastedCount = whisperPastedCharCount
+        // These engines report no word timings, so the audio is only measured:
+        // a take with no speech is dropped, and a sign-off is removed only when
+        // the take really did end in silence.
+        let audio = TakeAudio(samples)
+        guard audio.hasSpeech else {
+            slog("Whisper: no speech in the audio, nothing transcribed")
+            isProcessing = false
+            return
+        }
+        let tailIsSilent = audio.roomOnlyTail > TakeFinisher.tailLimit
         Task {
-            let text = await whisperManager.transcribe(samples: samples, language: langCode)
+            let heard = await whisperManager.transcribe(samples: samples, language: langCode)
+            let text = TranscriptRules.stripSilenceTrailer(heard, tailIsSilent: tailIsSilent)
 
             await MainActor.run {
                 guard !text.isEmpty else {
@@ -1038,13 +1077,13 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
                 }
 
                 if self.isSilenceHallucination(text) {
-                    NSLog("[SimpleDictation] Whisper: suppressed silence hallucination: '%@'", text)
+                    Log.text("Whisper: suppressed silence hallucination", text)
                     self.isProcessing = false
                     return
                 }
 
                 self.recognizedText = text
-                NSLog("[SimpleDictation] Whisper final: %@", text)
+                Log.text("Whisper final", text)
 
                 // Paste off main thread so the spinner animation stays smooth
                 DispatchQueue.global(qos: .userInteractive).async {
@@ -1057,7 +1096,7 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
                     usleep(100000)
                     let pb = NSPasteboard.general
                     pb.clearContents()
-                    pb.setString(text, forType: .string)
+                    pb.setString(SpeechManager.cleanTranscript(text), forType: .string)
                     NSLog("[SimpleDictation] Full transcript placed in clipboard (%d chars)", text.count)
 
                     DispatchQueue.main.async {
@@ -1220,11 +1259,11 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
                 guard self.whisperSessionID == sessionID, self.isRecording, !text.isEmpty else { return }
 
                 guard !self.isSilenceHallucination(text) else {
-                    NSLog("[SimpleDictation] Moonshine incremental: suppressed hallucination '%@'", text)
+                    Log.text("Moonshine incremental: suppressed hallucination", text)
                     return
                 }
                 self.recognizedText = text
-                NSLog("[SimpleDictation] Moonshine incremental: %@", text)
+                Log.text("Moonshine incremental", text)
                 self.deleteAndPaste(text)
             }
         }
@@ -1253,8 +1292,19 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         isProcessing = true
         let wasIncremental = incrementalActive
         let oldPastedCount = whisperPastedCharCount
+        // These engines report no word timings, so the audio is only measured:
+        // a take with no speech is dropped, and a sign-off is removed only when
+        // the take really did end in silence.
+        let audio = TakeAudio(samples)
+        guard audio.hasSpeech else {
+            slog("Moonshine: no speech in the audio, nothing transcribed")
+            isProcessing = false
+            return
+        }
+        let tailIsSilent = audio.roomOnlyTail > TakeFinisher.tailLimit
         Task {
-            let text = await moonshineManager.transcribe(samples: samples)
+            let heard = await moonshineManager.transcribe(samples: samples)
+            let text = TranscriptRules.stripSilenceTrailer(heard, tailIsSilent: tailIsSilent)
 
             await MainActor.run {
                 guard !text.isEmpty else {
@@ -1263,13 +1313,13 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
                 }
 
                 if self.isSilenceHallucination(text) {
-                    NSLog("[SimpleDictation] Moonshine: suppressed silence hallucination: '%@'", text)
+                    Log.text("Moonshine: suppressed silence hallucination", text)
                     self.isProcessing = false
                     return
                 }
 
                 self.recognizedText = text
-                NSLog("[SimpleDictation] Moonshine final: %@", text)
+                Log.text("Moonshine final", text)
 
                 // Paste off main thread so the spinner animation stays smooth
                 DispatchQueue.global(qos: .userInteractive).async {
@@ -1282,7 +1332,7 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
                     usleep(100000)
                     let pb = NSPasteboard.general
                     pb.clearContents()
-                    pb.setString(text, forType: .string)
+                    pb.setString(SpeechManager.cleanTranscript(text), forType: .string)
                     NSLog("[SimpleDictation] Full transcript placed in clipboard (%d chars)", text.count)
 
                     DispatchQueue.main.async {
@@ -1388,17 +1438,10 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         // Collapse the whitespace the removals leave behind.
         s = s.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
         s = s.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Whisper/Whistle emit "Thank you." / "Thanks for watching" / "Bye" on
-        // trailing silence (a YouTube-caption training artifact). Peel one such
-        // trailer off the END when a real sentence precedes it — but never strip a
-        // short, genuinely-meant "thank you".
-        let trailer = "[,\\.\\s]+(thank you(\\s+for\\s+watching| very much)?|thanks(\\s+for\\s+watching)?|bye(\\s+bye)?|you)[\\.\\!\\s]*$"
-        if let re = try? NSRegularExpression(pattern: trailer, options: [.caseInsensitive]),
-           let m = re.firstMatch(in: s, options: [], range: NSRange(s.startIndex..<s.endIndex, in: s)),
-           let r = Range(m.range, in: s) {
-            let before = String(s[s.startIndex..<r.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
-            if before.count >= 12 { s = before }
-        }
+        // A sign-off invented for a silent tail ("Thank you.") is not removed
+        // here: this function cannot see the audio, and guessing from the words
+        // alone deleted real endings. See TakeFinisher and
+        // TranscriptRules.stripSilenceTrailer.
         // Filler removal and the user's custom dictionary (both on-device rules).
         return TextPolish.apply(s)
     }
@@ -1406,7 +1449,7 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
     func pasteText(_ text: String) {
         let cleaned = SpeechManager.cleanTranscript(text)
         guard !cleaned.isEmpty else {
-            slog("pasteText: nothing to paste after stripping annotations from '\(text)'")
+            Log.text("pasteText: nothing to paste after stripping annotations from", text)
             return
         }
         // Optional on-device language-model pass (Apple Intelligence). Only for a

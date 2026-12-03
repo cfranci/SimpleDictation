@@ -50,6 +50,7 @@ final class LicenseManager: ObservableObject {
     private let firstRunKey    = "SimpleDictation.trialFirstRun"
     private let maxDaysKey     = "SimpleDictation.trialMaxDays"
     private let grandfatherKey = "SimpleDictation.grandfathered"
+    private let grandfatherCheckedKey = "SimpleDictation.grandfatherChecked"
     private let deviceIDKey    = "SimpleDictation.deviceID"
     private let defaults = UserDefaults.standard
 
@@ -83,14 +84,22 @@ final class LicenseManager: ObservableObject {
     //   clipboardCyclingEnabled (read AppDelegate.swift:327; written by toggle)
     //   floatingMicSize         (StatusBarController.swift:560, setIconSize)
     //   dictationLocale         (StatusBarController.swift:442, selectLanguage)
+    //
+    // Decided ONCE, the first time 2.0 runs, and never asked again. 2.0 itself
+    // writes these preferences during ordinary use, so re-checking on every
+    // launch (as this did) made any trial user licensed forever the first time
+    // they changed a setting and relaunched. AppDelegate creates this object
+    // before anything else at launch so nothing has been written yet.
     private func detectGrandfather() {
         guard !defaults.bool(forKey: grandfatherKey) else { return }
-        let returning =
-            defaults.array(forKey:  "enabledModifiers")        != nil ||
-            defaults.object(forKey: "incrementalMode")         != nil ||
-            defaults.object(forKey: "clipboardCyclingEnabled") != nil ||
-            defaults.object(forKey: "floatingMicSize")         != nil ||
-            defaults.string(forKey: "dictationLocale")         != nil
+        // Only what is saved on disk counts, not registered defaults.
+        let domain = Bundle.main.bundleIdentifier ?? "com.simpledictation.app"
+        let returning = LicenseRules.isReturningV1User(
+            persisted: defaults.persistentDomain(forName: domain) ?? [:],
+            alreadyChecked: defaults.bool(forKey: grandfatherCheckedKey),
+            hasTrialStart: defaults.object(forKey: firstRunKey) != nil,
+            hasToken: !(defaults.string(forKey: tokenKey) ?? "").isEmpty)
+        defaults.set(true, forKey: grandfatherCheckedKey)
         if returning { defaults.set(true, forKey: grandfatherKey) }
     }
 

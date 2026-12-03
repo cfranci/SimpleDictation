@@ -369,14 +369,5 @@ final class CallMuter {
         return nil
     }
 
-    private func log(_ message: String) {
-        NSLog("[SimpleDictation] CallMuter: %@", message)
-        let line = "\(Date()): CallMuter: \(message)\n"
-        let path = "/tmp/simpledictation.log"
-        if let handle = FileHandle(forWritingAtPath: path) {
-            handle.seekToEndOfFile()
-            handle.write(line.data(using: .utf8)!)
-            handle.closeFile()
-        }
-    }
+    private func log(_ message: String) { Log.write("CallMuter: \(message)") }
 }

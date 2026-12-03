@@ -28,7 +28,7 @@ enum TakeArchive {
     private static let queue = DispatchQueue(label: "com.simpledictation.takearchive", qos: .utility)
 
     static func save(samples: [Float], engine: String, raw: String, delivered: String,
-                     caption: String, mic: String, keywords: [String]) {
+                     caption: String, mic: String, keywords: [String], note: String = "") {
         let now = Date()
         let frontApp = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
         queue.async {
@@ -65,6 +65,7 @@ enum TakeArchive {
                 "appleCaption": caption,
                 "mic": mic,
                 "keywords": keywords,
+                "note": note,
                 "frontApp": frontApp,
                 "appVersion": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "",
             ]

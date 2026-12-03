@@ -110,7 +110,7 @@ class ClipboardCycler {
                     // Subsequent V: cycle to next history item
                     cycleIndex = (cycleIndex + 1) % history.count
                     suppressNextVUp = true
-                    slog("Cycling to index \(cycleIndex): \(String(history[cycleIndex].prefix(30)))")
+                    slog("Cycling to index \(cycleIndex): \(Log.redacted(history[cycleIndex]))")
                     performCycle(to: cycleIndex, history: history)
                     return nil // suppress this V keyDown
                 } else {
@@ -270,18 +270,7 @@ class ClipboardCycler {
         onCyclingStateChanged?(false)
     }
 
-    private func slog(_ msg: String) {
-        NSLog("[ClipboardCycler] %@", msg)
-        let line = "\(Date()): [ClipboardCycler] \(msg)\n"
-        let path = "/tmp/simpledictation.log"
-        if let handle = FileHandle(forWritingAtPath: path) {
-            handle.seekToEndOfFile()
-            handle.write(line.data(using: .utf8)!)
-            handle.closeFile()
-        } else {
-            FileManager.default.createFile(atPath: path, contents: line.data(using: .utf8))
-        }
-    }
+    private func slog(_ msg: String) { Log.write("[ClipboardCycler] \(msg)") }
 
     func stop() {
         if let tap = eventTap {

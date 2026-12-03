@@ -143,6 +143,9 @@ final class DictationSettingsStore: ObservableObject {
     @Published var muteCalls: Bool = CallMuter.shared.enabled { didSet { CallMuter.shared.enabled = muteCalls } }
     @Published var cleanupEnabled: Bool { didSet { TextPolish.cleanupEnabled = cleanupEnabled } }
     @Published var aiPolish: Bool       { didSet { AIPolish.enabled = aiPolish } }
+    @Published var allowServerSpeech: Bool = SpeechManager.allowServerSpeech {
+        didSet { UserDefaults.standard.set(allowServerSpeech, forKey: SpeechManager.allowServerSpeechKey) }
+    }
     @Published var dictionary: [DictionaryEntry] { didSet { TextPolish.entries = dictionary } }
     @Published var characters: CharacterRules { didSet { TextPolish.characterRules = characters } }
 
@@ -808,6 +811,14 @@ struct SettingsView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }.toggleStyle(.switch).disabled(!AIPolish.isAvailable)
+                    Toggle(isOn: $store.allowServerSpeech) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Allow Apple's servers for Apple Speech")
+                            Text("Off, your voice never leaves this Mac. Turn on only if the Apple Speech engine or live captions have no on-device model for your language.")
+                                .font(.caption2).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }.toggleStyle(.switch)
                 }
             }
         case .dictionary:

@@ -72,6 +72,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // First, before any preference is written: the licence check for
+        // returning 1.x users reads which preferences already exist.
+        _ = LicenseManager.shared
+        // The old log was world-readable in /tmp and held dictated text.
+        Log.removeLegacyLog()
         speechManager = SpeechManager()
         if let savedLocale = UserDefaults.standard.string(forKey: "dictationLocale") {
             speechManager?.setLocale(savedLocale)

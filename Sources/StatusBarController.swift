@@ -1137,18 +1137,7 @@ class StatusBarController: NSObject {
 
     // MARK: - Debug Log
 
-    func debugLog(_ msg: String) {
-        let line = "\(Date()): \(msg)\n"
-        NSLog("[SimpleDictation] %@", msg)
-        let path = "/tmp/simpledictation.log"
-        if let handle = FileHandle(forWritingAtPath: path) {
-            handle.seekToEndOfFile()
-            handle.write(line.data(using: .utf8)!)
-            handle.closeFile()
-        } else {
-            FileManager.default.createFile(atPath: path, contents: line.data(using: .utf8))
-        }
-    }
+    func debugLog(_ msg: String) { Log.write(msg) }
 
     // MARK: - Mouse Handling
 
