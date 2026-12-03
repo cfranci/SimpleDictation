@@ -76,6 +76,8 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private var audioEngine: AVAudioEngine?
+    /// Latest text from the parallel Apple caption recognizer for this take.
+    private var lastCaptionText = ""
 
     // Parallel Apple recognizer used ONLY to drive the live caption overlay when
     // the paste engine is Whisper/Moonshine (which don't stream word-by-word).
@@ -185,6 +187,7 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
                 let text = result.bestTranscription.formattedString
                 if !text.isEmpty {
                     self.slog("CaptionLive(final=\(result.isFinal ? 1 : 0)): \(text)")
+                    self.lastCaptionText = text
                     self.onCaptionText?(text, result.isFinal)
                 }
             }
@@ -772,6 +775,7 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
 
     private func startWhistleRecording() {
         hasPasted = false
+        lastCaptionText = ""
         recognizedText = ""
         recordingStartTime = Date()
         sampleQueue.sync { whisperSamples = [] }
@@ -818,6 +822,13 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
             // Keep the most recent take (this Mac only, overwritten each time)
             // so a garbled transcript can be replayed against the engine.
             SpeechManager.saveLastTake(samples)
+            if TakeArchive.enabled {
+                let mic = self.availableMics.first { $0.id == self.selectedMicID }?.name ?? "system default"
+                TakeArchive.save(samples: samples, engine: self.engineMode, raw: text,
+                                 delivered: SpeechManager.cleanTranscript(text),
+                                 caption: self.lastCaptionText, mic: mic,
+                                 keywords: TextPolish.vocabulary)
+            }
             self.slog("Whistle take: \(String(format: "%.1f", Double(samples.count) / 16000))s -> \(text.count) chars")
             DispatchQueue.main.async {
                 guard !text.isEmpty, !self.isSilenceHallucination(text) else {

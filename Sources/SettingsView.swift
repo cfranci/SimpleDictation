@@ -941,8 +941,8 @@ struct ClipboardHistoryList: View {
                                     HStack(spacing: 8) {
                                         Text("\(i + 1)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                                             .frame(width: 16, alignment: .trailing)
-                                        Text(text.components(separatedBy: .newlines).joined(separator: " "))
-                                            .font(.callout).lineLimit(1).truncationMode(.tail)
+                                        Text(StatusBarController.clipboardPreview(text, length: 58))
+                                            .font(.callout).lineLimit(1).truncationMode(.middle)
                                         Spacer(minLength: 0)
                                         if copied == text {
                                             Text("Copied").font(.caption2).foregroundStyle(.secondary)
