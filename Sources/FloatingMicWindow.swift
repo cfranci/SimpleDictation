@@ -240,10 +240,11 @@ class FloatingMicWindow: NSPanel {
 
     private func startAudioLevelTimer() {
         stopAudioLevelTimer()
-        audioLevelTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+        // 30 fps so the faster speeds still read as motion instead of flicker.
+        audioLevelTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             guard let self = self, let sm = self.speechManager, let view = self.micView, view.isRecording else { return }
             view.audioLevel = CGFloat(sm.audioLevel)
-            view.effectPhase = (view.effectPhase + 0.18 * DotSettings.speed.multiplier)
+            view.effectPhase = (view.effectPhase + 0.12 * DotSettings.speedMultiplier)
                 .truncatingRemainder(dividingBy: 2 * .pi)
             view.needsDisplay = true
         }
@@ -415,12 +416,24 @@ class MicPillView: NSView {
         let cy = circleRect.midY
         let scale = circleSize / 40.0
 
-        if DotSettings.showMicSymbol {
+        let symbol = DotSettings.symbol
+        if symbol != .mic, symbol != .none {
+            let alpha: CGFloat = isRecording ? 1 : (isHovering ? 0.6 : min(0.9, DotSettings.idleOpacity))
+            let tint = isRecording ? NSColor.white : NSColor(white: 0.75, alpha: 1)
+            if let image = symbol.image(side: 22 * scale, color: tint, emoji: DotSettings.emoji) {
+                let fit = min(1, (circleSize * 0.72) / max(image.size.width, image.size.height))
+                let w = image.size.width * fit, h = image.size.height * fit
+                image.draw(in: NSRect(x: cx - w / 2, y: cy - h / 2, width: w, height: h),
+                           from: .zero, operation: .sourceOver, fraction: alpha)
+            }
+        }
+        if symbol == .mic {
             if isRecording {
                 NSColor.white.setFill()
                 NSColor.white.setStroke()
             } else {
-                let iconAlpha: CGFloat = isHovering ? 0.6 : 0.25
+                // The glyph fades with the idle setting, so 0% really is invisible.
+                let iconAlpha: CGFloat = isHovering ? 0.6 : min(0.9, DotSettings.idleOpacity)
                 NSColor(white: 0.75, alpha: iconAlpha).setFill()
                 NSColor(white: 0.75, alpha: iconAlpha).setStroke()
             }

@@ -26,6 +26,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private let tapMaxHold: TimeInterval = 0.6    // a press longer than this isn't a "tap"
     private let multiTapWindow: TimeInterval = 0.5
     private var lastTapAt: Date = .distantPast    // debounce duplicate edges from the two monitors
+    // A trigger key held while another key or the mouse is used is a shortcut
+    // (Cmd+C, Cmd+Tab, Option-click), not a tap.
+    private var otherInputDuringPress = false
+    private var otherInputMonitor: Any?
+    private var otherInputLocalMonitor: Any?
+    private var lastHoldHintAt: Date = .distantPast
+    // The two trigger sources: the modifier keycaps and the user's custom key.
+    private var modifierActive = false
+    private var customKeyActive = false
 
     // Hold-mode Return: two SHORT taps in a row. A real dictation (a long hold)
     // never counts, so starting a new dictation right after one can't fire Return.
@@ -33,7 +42,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastShortTapRelease: Date = .distantPast
     private let shortTapMax: TimeInterval = 0.3
 
-    /// "hold" (default: hold key to talk, release to stop) or "toggle"
+    /// "hold" (default: hold key to talk, release to stop), "both" (hold, or
+    /// double-tap to go hands-free) or "toggle"
     /// (double-tap to start hands-free, single tap to stop, double-tap to stop and press Return).
     var triggerMode: String {
         get { UserDefaults.standard.string(forKey: "triggerMode") ?? "hold" }
@@ -57,7 +67,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
     var currentEngine: String {
-        get { UserDefaults.standard.string(forKey: "dictationEngine") ?? "apple" }
+        get { UserDefaults.standard.string(forKey: "dictationEngine") ?? "whistle" }
         set { UserDefaults.standard.set(newValue, forKey: "dictationEngine") }
     }
     
@@ -118,9 +128,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             // Pause media / mute sound while dictating, restore when done.
             if recording {
                 MediaController.shared.recordingStarted()
+                CallMuter.shared.recordingStarted()
                 CaptionOverlayController.shared.begin()
             } else {
                 MediaController.shared.recordingStopped()
+                CallMuter.shared.recordingStopped()
                 CaptionOverlayController.shared.end()
             }
         }
@@ -284,6 +296,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         setupGlobalHotkeyMonitor()
         setupLocalHotkeyMonitor()
+        setupOtherInputMonitor()
+        CustomTriggerKey.shared.onChange = { [weak self] down in
+            self?.customKeyActive = down
+            self?.triggerStateChanged()
+        }
+        CustomTriggerKey.shared.restart()
+        CallMuter.shared.warmUp()
+        // A call app opened later needs the same one-time setup.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didLaunchApplicationNotification,
+                                                          object: nil, queue: .main) { _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { CallMuter.shared.warmUp() }
+        }
         setupClipboardCycler()
         setupExternalTrigger()
 
@@ -316,23 +340,54 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
     
-    func handleHotkeyEvent(_ event: NSEvent) {
-        guard let speechManager = speechManager, let statusBarController = statusBarController else { return }
-        guard statusBarController.isEnabled else { return }
+    /// Any key press or mouse click while a trigger key is down means the key is
+    /// being used as a modifier, so that press must not count as a tap.
+    func setupOtherInputMonitor() {
+        let mask: NSEvent.EventTypeMask = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        otherInputMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
+            self?.noteOtherInput()
+        }
+        otherInputLocalMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+            self?.noteOtherInput()
+            return event
+        }
+    }
 
+    private func noteOtherInput() {
+        if hotkeyWasActive { otherInputDuringPress = true }
+    }
+
+    func handleHotkeyEvent(_ event: NSEvent) {
         let flags = event.modifierFlags
         let modifiers = enabledModifiers
 
         // Check if ANY enabled modifier is currently held
-        var isHotkeyActive = false
-        if modifiers.contains("fn") && flags.contains(.function) { isHotkeyActive = true }
-        if modifiers.contains("control") && flags.contains(.control) { isHotkeyActive = true }
-        if modifiers.contains("option") && flags.contains(.option) { isHotkeyActive = true }
-        if modifiers.contains("command") && flags.contains(.command) { isHotkeyActive = true }
+        var active = false
+        if modifiers.contains("fn") && flags.contains(.function) { active = true }
+        if modifiers.contains("control") && flags.contains(.control) { active = true }
+        if modifiers.contains("option") && flags.contains(.option) { active = true }
+        if modifiers.contains("command") && flags.contains(.command) { active = true }
+        modifierActive = active
+        triggerStateChanged()
+    }
+
+    /// One place that reacts to the trigger going down or up, whichever source
+    /// (modifier keycaps or the custom key) it came from.
+    func triggerStateChanged() {
+        guard let speechManager = speechManager, let statusBarController = statusBarController else { return }
+        guard statusBarController.isEnabled else { return }
+
+        let modifiers = enabledModifiers
+        let isHotkeyActive = modifierActive || customKeyActive
 
         // Hands-free mode: count taps (see the tap table above).
         if triggerMode == "toggle" {
             handleToggleTrigger(isActive: isHotkeyActive)
+            return
+        }
+        // Both: hold to talk, or double-tap to stay listening hands-free.
+        if triggerMode == "both" {
+            handleBothTrigger(isActive: isHotkeyActive)
             return
         }
 
@@ -376,12 +431,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let now = Date()
         if isActive && !hotkeyWasActive {
             hotkeyWasActive = true
+            otherInputDuringPress = false
             togglePressTime = now
             return
         }
         guard !isActive && hotkeyWasActive else { return }   // only act on release edge
         hotkeyWasActive = false
-        guard now.timeIntervalSince(togglePressTime) < tapMaxHold else { return }  // a hold, not a tap
+        // The key was a modifier for a shortcut or a click: not a tap.
+        guard !otherInputDuringPress else { return }
+        let held = now.timeIntervalSince(togglePressTime)
+        guard held < tapMaxHold else {
+            // A hold, not a tap. Someone holding out of habit would otherwise see
+            // nothing happen, so say what hands-free expects (at most every 15 s).
+            if speechManager?.isRecording == false, held < 6, now.timeIntervalSince(lastHoldHintAt) > 15 {
+                lastHoldHintAt = now
+                showModelNotification("Hands-free: double-tap to start", autoDismiss: true)
+            }
+            return
+        }
         // Debounce a duplicate release edge from the other monitor — a real tap
         // can't physically repeat this fast, so this can only be a dupe.
         guard now.timeIntervalSince(lastTapAt) > 0.06 else { return }
@@ -394,10 +461,85 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// "Both" mode. A press starts recording straight away, exactly like hold
+    /// mode, so no first word is lost. What the press turns out to be decides
+    /// the rest:
+    ///   held          -> a normal hold dictation, typed on release
+    ///   two quick taps -> hands-free listening (tap to stop, double-tap for Return)
+    private var handsFreeActive = false
+    private var holdCandidate = false
+
+    private func handleBothTrigger(isActive: Bool) {
+        guard let sm = speechManager, let sbc = statusBarController else { return }
+        let now = Date()
+        if handsFreeActive && !sm.isRecording { handsFreeActive = false }   // stopped some other way
+
+        if isActive && !hotkeyWasActive {
+            hotkeyWasActive = true
+            otherInputDuringPress = false
+            togglePressTime = now
+            if !handsFreeActive && !sm.isRecording {
+                holdCandidate = true
+                sm.cancelPendingEnter()
+                sm.startRecording()
+                sbc.isRecording = sm.isRecording
+                floatingWindow?.updateAppearance(recording: sm.isRecording)
+            }
+            return
+        }
+        guard !isActive && hotkeyWasActive else { return }
+        hotkeyWasActive = false
+        let held = now.timeIntervalSince(togglePressTime)
+
+        if holdCandidate {
+            holdCandidate = false
+            lastKeyRelease = now
+            // A quick tap records too little to type anything, so stopping is safe.
+            sm.stopRecording()
+            sbc.isRecording = false
+            floatingWindow?.updateAppearance(recording: false)
+            guard held < shortTapMax else { tapCount = 0; return }      // a real hold dictation
+            guard !otherInputDuringPress else { return }               // a shortcut, not a tap
+            guard now.timeIntervalSince(lastTapAt) > 0.06 else { return }
+            lastTapAt = now
+            tapCount += 1
+            tapTimer?.invalidate()
+            if tapCount >= 2 {
+                // Second quick tap: go hands-free now, no need to wait.
+                tapCount = 0
+                NSLog("[SimpleDictation] Both: double tap -> hands-free start")
+                handsFreeActive = true
+                sm.startRecording()
+                sbc.isRecording = sm.isRecording
+                floatingWindow?.updateAppearance(recording: sm.isRecording)
+            } else {
+                tapTimer = Timer.scheduledTimer(withTimeInterval: multiTapWindow, repeats: false) { [weak self] _ in
+                    self?.tapCount = 0
+                }
+            }
+            return
+        }
+
+        // Listening hands-free: taps stop it, same as hands-free mode.
+        guard handsFreeActive, !otherInputDuringPress, held < tapMaxHold else { return }
+        guard now.timeIntervalSince(lastTapAt) > 0.06 else { return }
+        lastTapAt = now
+        tapCount += 1
+        tapTimer?.invalidate()
+        tapTimer = Timer.scheduledTimer(withTimeInterval: multiTapWindow, repeats: false) { [weak self] _ in
+            self?.resolveTaps()
+        }
+    }
+
     private func resolveTaps() {
         let count = tapCount
         tapCount = 0
         guard let sm = speechManager, let sbc = statusBarController, sbc.isEnabled else { return }
+        if triggerMode == "both" {
+            // Only a hands-free take is stopped by taps; a hold ends on release.
+            guard handsFreeActive, sm.isRecording else { return }
+            handsFreeActive = false
+        }
 
         if sm.isRecording {
             if count >= 2 {
@@ -466,10 +608,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         case "onboarding":
             NSLog("[SimpleDictation] External: open onboarding")
             OnboardingWindowController.shared.show()
+        case "calltest":
+            NSLog("[SimpleDictation] External: call mute diagnose")
+            CallMuter.shared.diagnose()
         case "injecttest":
             NSLog("[SimpleDictation] External: run injection test")
             InjectionTester.shared.run()
         default:
+            // "settings:indicator" opens Settings on that page (used for testing).
+            if cmd.hasPrefix("settings:"), let page = SettingPageID(rawValue: String(cmd.dropFirst(9))) {
+                SettingsWindowController.shared.show(page: page)
+                return
+            }
             NSLog("[SimpleDictation] External: unknown command '%@'", cmd)
         }
     }
@@ -678,7 +828,11 @@ final class MediaController {
 
     private func pauseApps(_ apps: [String]) {
         pausedApps = []
-        for app in apps {
+        // Only talk to players that are open right now. AppleScript resolves an
+        // app by name before it runs, so naming one that isn't installed (Spotify
+        // on a Mac without it) makes macOS pop up "Where is Spotify?".
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.localizedName })
+        for app in apps where running.contains(app) {
             let script = """
             if application "\(app)" is running then
               tell application "\(app)"
@@ -699,7 +853,8 @@ final class MediaController {
     }
 
     private func resumeApps() {
-        for app in pausedApps {
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap { $0.localizedName })
+        for app in pausedApps where running.contains(app) {
             _ = runScript("""
             if application "\(app)" is running then
               tell application "\(app)" to play

@@ -32,6 +32,28 @@ enum AIPolish {
     that appear in the text, never explain, never use dashes. Reply with the cleaned text only.
     """
 
+    private static let refusalMarkers = [
+        "i cannot fulfill", "i can't fulfill", "i cannot assist", "i can't assist", "i cannot help with",
+        "i can't help with", "i'm unable to", "i am unable to", "i'm not able to", "foundation model",
+        "language model", "as an ai", "developed by apple", "i apologize, but", "i'm sorry, but",
+    ]
+
+    private static func words(_ s: String) -> [String] {
+        s.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+    }
+
+    /// True when `output` is plausibly a cleaned-up version of `input`.
+    static func isFaithful(_ output: String, to input: String) -> Bool {
+        let lowerOut = output.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+        let lowerIn = input.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+        for marker in refusalMarkers where lowerOut.contains(marker) && !lowerIn.contains(marker) { return false }
+        let said = Set(words(input))
+        let reply = words(output)
+        guard !reply.isEmpty else { return false }
+        let kept = reply.filter { said.contains($0) }.count
+        return Double(kept) / Double(reply.count) >= 0.7
+    }
+
     /// Returns the polished text, or nil if the caller should keep its input.
     static func polish(_ text: String, timeout: TimeInterval = 4) async -> String? {
         // Short phrases gain nothing and are where a model is most likely to "help" wrongly.
@@ -66,6 +88,13 @@ enum AIPolish {
         let ratio = Double(out.count) / Double(max(text.count, 1))
         guard ratio > 0.5, ratio < 1.3 else {
             NSLog("[SimpleDictation] AI polish rejected (length ratio %.2f)", ratio)
+            return nil
+        }
+        // A cleanup reuses the speaker's words. If most of the reply's words
+        // were never said, the model replied to the text instead of cleaning it
+        // (a refusal such as "I cannot fulfill this request" is the usual case).
+        guard isFaithful(out, to: text) else {
+            NSLog("[SimpleDictation] AI polish rejected (not the speaker's words)")
             return nil
         }
         return out

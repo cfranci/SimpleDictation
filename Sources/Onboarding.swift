@@ -6,13 +6,17 @@ import ApplicationServices
 // MARK: - Permission state
 
 enum PermState {
-    case granted, denied, notDetermined
+    /// `expired`: it was granted on this Mac before and macOS has since dropped it.
+    /// `notWorking`: macOS says granted, but the thing it is for doesn't work.
+    case granted, denied, notDetermined, expired, notWorking
 
     var label: String {
         switch self {
-        case .granted:       return "Granted"
-        case .denied:        return "Denied — open System Settings"
+        case .granted:       return "Granted and working"
+        case .denied:        return "Denied"
         case .notDetermined: return "Not granted yet"
+        case .expired:       return "Expired"
+        case .notWorking:    return "Granted, but not working"
         }
     }
     var color: Color {
@@ -20,6 +24,7 @@ enum PermState {
         case .granted:       return .green
         case .denied:        return .red
         case .notDetermined: return .secondary
+        case .expired, .notWorking: return .orange
         }
     }
     var symbol: String {
@@ -27,6 +32,8 @@ enum PermState {
         case .granted:       return "checkmark.circle.fill"
         case .denied:        return "xmark.circle.fill"
         case .notDetermined: return "circle.dashed"
+        case .expired:       return "clock.badge.exclamationmark.fill"
+        case .notWorking:    return "exclamationmark.triangle.fill"
         }
     }
 }
@@ -39,24 +46,87 @@ final class PermissionsModel: ObservableObject {
     @Published var speech: PermState = .notDetermined
 
     private var timer: Timer?
+    private var tick = 0
+    private var tapWorks = true
+    private var micPresent = true
+    private var speechAvailable = true
 
     func refresh() {
-        accessibility = AXIsProcessTrusted() ? .granted : .notDetermined
+        // The "does it actually work" probes are heavier, so run them on the
+        // first pass and then every fifth second.
+        let deep = tick % 5 == 0
+        tick += 1
 
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized:          microphone = .granted
-        case .denied, .restricted: microphone = .denied
-        default:                   microphone = .notDetermined
+        let trusted = AXIsProcessTrusted()
+        if trusted, deep { tapWorks = Self.eventTapWorks() }
+        accessibility = resolve("accessibility", granted: trusted, denied: false, working: tapWorks)
+
+        let micStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+        if micStatus == .authorized, deep { micPresent = AVCaptureDevice.default(for: .audio) != nil }
+        microphone = resolve("microphone", granted: micStatus == .authorized,
+                             denied: micStatus == .denied || micStatus == .restricted, working: micPresent)
+
+        let speechStatus = SFSpeechRecognizer.authorizationStatus()
+        if speechStatus == .authorized, deep {
+            let locale = Locale(identifier: UserDefaults.standard.string(forKey: "dictationLocale") ?? "en-US")
+            speechAvailable = SFSpeechRecognizer(locale: locale)?.isAvailable ?? false
         }
+        speech = resolve("speech", granted: speechStatus == .authorized,
+                         denied: speechStatus == .denied || speechStatus == .restricted, working: speechAvailable)
+    }
 
-        switch SFSpeechRecognizer.authorizationStatus() {
-        case .authorized:          speech = .granted
-        case .denied, .restricted: speech = .denied
-        default:                   speech = .notDetermined
+    /// Turns the raw answer into words: remembers a past grant so a dropped
+    /// permission reads as "expired" instead of looking like a first run.
+    private func resolve(_ name: String, granted: Bool, denied: Bool, working: Bool) -> PermState {
+        let key = "perm.wasGranted.\(name)"
+        if granted {
+            UserDefaults.standard.set(true, forKey: key)
+            return working ? .granted : .notWorking
+        }
+        if UserDefaults.standard.bool(forKey: key) { return .expired }
+        return denied ? .denied : .notDetermined
+    }
+
+    /// macOS can report Accessibility as granted while still blocking key
+    /// events (typically after the app is updated or re-signed).
+    private static func eventTapWorks() -> Bool {
+        let mask = CGEventMask(1 << CGEventType.flagsChanged.rawValue)
+        guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .tailAppendEventTap,
+                                           options: .defaultTap, eventsOfInterest: mask,
+                                           callback: { _, _, event, _ in Unmanaged.passUnretained(event) },
+                                           userInfo: nil) else { return false }
+        CFMachPortInvalidate(port)
+        return true
+    }
+
+    // MARK: What to tell the user
+
+    var accessibilityNote: String? {
+        switch accessibility {
+        case .expired:    return "It was on before and macOS has dropped it, which happens after an app update. Remove SimpleDictation from the Accessibility list, add it again, and switch it on."
+        case .notWorking: return "macOS shows it as on but is still blocking key presses. Switch SimpleDictation off and on again in the Accessibility list, then restart the app."
+        default:          return nil
+        }
+    }
+    var microphoneNote: String? {
+        switch microphone {
+        case .expired:    return "It was allowed before and macOS has turned it off. Allow SimpleDictation again under Privacy & Security, Microphone."
+        case .denied:     return "macOS won't ask again. Allow SimpleDictation under Privacy & Security, Microphone."
+        case .notWorking: return "Permission is fine, but no microphone is connected right now."
+        default:          return nil
+        }
+    }
+    var speechNote: String? {
+        switch speech {
+        case .expired:    return "It was allowed before and macOS has turned it off. Allow SimpleDictation again under Privacy & Security, Speech Recognition."
+        case .denied:     return "macOS won't ask again. Allow SimpleDictation under Privacy & Security, Speech Recognition."
+        case .notWorking: return "Permission is fine, but Siri and Dictation are switched off on this Mac, so live captions and Apple Speech can't run. Turn Siri on."
+        default:          return nil
         }
     }
 
     func startPolling() {
+        tick = 0
         refresh()
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -82,15 +152,32 @@ final class PermissionsModel: ObservableObject {
     }
 
     func requestMicrophone() {
+        // macOS only shows its prompt once; after that the switch is in Settings.
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined else {
+            openSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
+            return
+        }
         AVCaptureDevice.requestAccess(for: .audio) { [weak self] _ in
             DispatchQueue.main.async { self?.refresh() }
         }
     }
 
     func requestSpeech() {
+        if speech == .notWorking {
+            openSettings("x-apple.systempreferences:com.apple.Siri-Settings.extension")
+            return
+        }
+        guard SFSpeechRecognizer.authorizationStatus() == .notDetermined else {
+            openSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition")
+            return
+        }
         SFSpeechRecognizer.requestAuthorization { [weak self] _ in
             DispatchQueue.main.async { self?.refresh() }
         }
+    }
+
+    private func openSettings(_ link: String) {
+        if let url = URL(string: link) { NSWorkspace.shared.open(url) }
     }
 
     func openAccessibilitySettings() {
@@ -147,7 +234,7 @@ struct OnboardingView: View {
             Text("Welcome to SimpleDictation")
                 .font(.largeTitle.bold())
                 .multilineTextAlignment(.center)
-            Text("Hold a key, speak, and your words are typed right where your cursor is.")
+            Text("Click the mic icon or hold a key, speak, and your words are typed right where your cursor is.")
                 .font(.title3)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
@@ -157,8 +244,8 @@ struct OnboardingView: View {
 
             VStack(alignment: .leading, spacing: 10) {
                 SetupStepRow(number: 1, text: "Grant a couple of quick permissions")
-                SetupStepRow(number: 2, text: "Pick your engine and trigger key")
-                SetupStepRow(number: 3, text: "Hold, speak, release — you're dictating")
+                SetupStepRow(number: 2, text: "Set up your trigger keys. They are the hotkeys that start dictation, so nothing happens from the keyboard until you choose them")
+                SetupStepRow(number: 3, text: "Then hold your key and speak, or just click the floating mic icon and speak")
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -178,20 +265,20 @@ struct OnboardingView: View {
             PermissionRow(
                 symbol: "accessibility", title: "Accessibility", tag: "Required", tint: .blue,
                 why: "Types the transcribed text into your app, reads selected text, and listens for your trigger key system-wide.",
-                state: perms.accessibility,
+                state: perms.accessibility, note: perms.accessibilityNote,
                 numberedHint: ["Click \u{201C}Open Settings\u{201D} below", "Find SimpleDictation in the list", "Flip its switch on — this screen updates itself"],
                 action: { perms.requestAccessibility() }, actionLabel: "Open Settings")
 
             PermissionRow(
                 symbol: "mic.fill", title: "Microphone", tag: "Required", tint: .pink,
                 why: "Captures your speech while you hold the trigger key. Transcribed on-device, never uploaded.",
-                state: perms.microphone, numberedHint: nil,
+                state: perms.microphone, note: perms.microphoneNote, numberedHint: nil,
                 action: { perms.requestMicrophone() }, actionLabel: "Grant")
 
             PermissionRow(
                 symbol: "waveform", title: "Speech Recognition", tag: "Optional", tint: .purple,
                 why: "Only used by the built-in Apple engine. The Whisper, Moonshine and Whistle engines don't need it.",
-                state: perms.speech, numberedHint: nil,
+                state: perms.speech, note: perms.speechNote, numberedHint: nil,
                 action: { perms.requestSpeech() }, actionLabel: "Grant")
 
             if perms.allEssentialGranted {
@@ -217,30 +304,27 @@ struct OnboardingView: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Trigger key").font(.callout.weight(.semibold))
+                Text("Trigger keys").font(.callout.weight(.semibold))
+                Text("Set these up first. They are how you start dictation from the keyboard. Without them, you can still click the floating mic icon and speak.")
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Picker("Mode", selection: $store.triggerMode) {
                     Text("Hold to talk").tag("hold")
                     Text("Hands-free").tag("toggle")
+                    Text("Both").tag("both")
                 }.pickerStyle(.segmented)
-                Text(store.triggerMode == "toggle"
+                Text(store.triggerMode == "both"
+                     ? "Hold a key to talk, or double-tap to keep listening hands-free. Tap once to stop."
+                     : store.triggerMode == "toggle"
                      ? "Double-tap to start listening. Tap once to stop, or double-tap to stop and press Return."
                      : "Hold a key to talk, release to type. Tap it twice quickly for Return.")
                     .font(.caption2).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if store.triggerMode == "toggle" { DictationConflictNotice() }
+                if store.triggerMode != "hold" { DictationConflictNotice() }
                 KeycapKeyboard(store: store)
-                Toggle("I'm using a non-Mac (PC) keyboard", isOn: $store.pcKeyboard)
-                    .font(.callout)
-                if store.pcKeyboard {
-                    Label("On a PC keyboard the ⊞ Win key acts as ⌘ and Alt acts as ⌥. Fn usually can't be used — Control or Alt work best.",
-                          systemImage: "info.circle")
-                        .font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text("Tap a key to toggle it. Highlighted keys are active.")
-                        .font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text("Tap a key to toggle it. Highlighted keys are active.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Toggle("Show live captions while dictating", isOn: $store.captionsEnabled)
@@ -259,7 +343,11 @@ struct OnboardingView: View {
 
             VStack(alignment: .leading, spacing: 12) {
                 Text("How to dictate").font(.headline)
-                if store.triggerMode == "toggle" {
+                if store.triggerMode == "both" {
+                    SetupStepRow(number: 1, text: "Hold \(triggerKeysText) and speak, then release")
+                    SetupStepRow(number: 2, text: "Or double-tap it to keep listening hands-free")
+                    SetupStepRow(number: 3, text: "Tap once to stop. Your words are typed at the cursor")
+                } else if store.triggerMode == "toggle" {
                     SetupStepRow(number: 1, text: "Double-tap \(triggerKeysText) to start listening")
                     SetupStepRow(number: 2, text: "Speak naturally — hands-free")
                     SetupStepRow(number: 3, text: "Tap once to stop. Your words are typed at the cursor")
@@ -269,7 +357,13 @@ struct OnboardingView: View {
                     SetupStepRow(number: 3, text: "Release — your words are typed at the cursor")
                 }
                 Divider()
-                Label(store.triggerMode == "toggle" ? "Double-tap to stop and press Return." : "Tap the key twice quickly to press Return.", systemImage: "return")
+                Label("No hotkey needed: click the floating mic icon, speak, and click it again to stop.", systemImage: "mic.circle")
+                    .font(.caption).foregroundStyle(.secondary)
+                if store.triggerMode == "toggle" {
+                    Label("Holding the key does nothing in hands-free. It has to be a quick double-tap.", systemImage: "hand.tap")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Label(store.triggerMode == "hold" ? "Tap the key twice quickly to press Return." : "While hands-free, double-tap to stop and press Return.", systemImage: "return")
                     .font(.caption).foregroundStyle(.secondary)
                 Label("Right-click the floating mic any time for Settings.", systemImage: "cursorarrow.rays")
                     .font(.caption).foregroundStyle(.secondary)
@@ -313,6 +407,7 @@ struct OnboardingView: View {
         if store.modControl { keys.append("Control") }
         if store.modOption { keys.append("Option") }
         if store.modCommand { keys.append("Command") }
+        if !store.customKeyName.isEmpty { keys.append(store.customKeyName) }
         if keys.isEmpty { keys = ["Fn"] }
         return keys.joined(separator: " or ")
     }
@@ -426,6 +521,7 @@ private struct PermissionRow: View {
     let tint: Color
     let why: String
     let state: PermState
+    var note: String? = nil
     let numberedHint: [String]?
     let action: () -> Void
     let actionLabel: String
@@ -449,9 +545,13 @@ private struct PermissionRow: View {
                     }
                     Text(why).font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let note {
+                        Text(note).font(.caption).foregroundStyle(state.color)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 if !granted {
-                    Button(actionLabel, action: action)
+                    Button(state == .notDetermined ? actionLabel : "Fix", action: action)
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
                 }
@@ -469,6 +569,44 @@ private struct PermissionRow: View {
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 8)
             .fill(granted ? Color.green.opacity(0.08) : Color.primary.opacity(0.04)))
+    }
+}
+
+/// The same three permissions, compact, for the General page in Settings.
+struct PermissionStatusList: View {
+    @StateObject private var perms = PermissionsModel()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("PERMISSIONS").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            row("accessibility", "Accessibility", perms.accessibility, perms.accessibilityNote) { perms.requestAccessibility() }
+            row("mic.fill", "Microphone", perms.microphone, perms.microphoneNote) { perms.requestMicrophone() }
+            row("waveform", "Speech Recognition", perms.speech, perms.speechNote) { perms.requestSpeech() }
+        }
+        .onAppear { perms.startPolling() }
+        .onDisappear { perms.stopPolling() }
+    }
+
+    private func row(_ symbol: String, _ title: String, _ state: PermState, _ note: String?,
+                     action: @escaping () -> Void) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: symbol).frame(width: 18).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    Text(title).font(.callout)
+                    Image(systemName: state.symbol).foregroundStyle(state.color).font(.caption)
+                    Text(state.label).font(.caption).foregroundStyle(state.color)
+                }
+                if let note {
+                    Text(note).font(.caption2).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+            if state != .granted {
+                Button(state == .notDetermined ? "Grant" : "Fix", action: action).controlSize(.small)
+            }
+        }
     }
 }
 
@@ -561,13 +699,89 @@ struct EngineBadge: View {
 struct KeycapKeyboard: View {
     @ObservedObject var store: DictationSettingsStore
     var body: some View {
-        HStack(spacing: 10) {
-            Keycap(symbol: "🌐", name: "Fn", active: store.modFn,
-                   dimmed: store.pcKeyboard) { store.modFn.toggle() }
-            Keycap(symbol: "⌃", name: store.pcKeyboard ? "Ctrl" : "Control", active: store.modControl) { store.modControl.toggle() }
-            Keycap(symbol: "⌥", name: store.pcKeyboard ? "Alt" : "Option", active: store.modOption) { store.modOption.toggle() }
-            Keycap(symbol: store.pcKeyboard ? "⊞" : "⌘", name: store.pcKeyboard ? "Win" : "Command", active: store.modCommand) { store.modCommand.toggle() }
+        VStack(spacing: 10) {
+            // The Mac keys always stay as they are.
+            HStack(spacing: 10) {
+                Keycap(symbol: "🌐", name: "Fn", active: store.modFn) { store.modFn.toggle() }
+                Keycap(symbol: "⌃", name: "Control", active: store.modControl) { store.modControl.toggle() }
+                Keycap(symbol: "⌥", name: "Option", active: store.modOption) { store.modOption.toggle() }
+                Keycap(symbol: "⌘", name: "Command", active: store.modCommand) { store.modCommand.toggle() }
+            }
+            CustomKeyRow(store: store)
+            Toggle("I also use a Windows keyboard", isOn: $store.pcKeyboard).font(.callout)
+            if store.pcKeyboard {
+                // An extra row, not a relabel: Win is the same key as Command to macOS.
+                HStack(spacing: 10) {
+                    Keycap(symbol: "⊞", name: "Win", active: store.modCommand) { store.modCommand.toggle() }
+                    Text("The Windows key. macOS treats it as ⌘ Command, so the two switch together. Alt is ⌥ Option and Ctrl is ⌃ Control. A Windows keyboard has no Fn trigger.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
+    }
+}
+
+/// Record one extra trigger key of the user's own choosing.
+struct CustomKeyRow: View {
+    @ObservedObject var store: DictationSettingsStore
+    @State private var recording = false
+    @State private var monitor: Any?
+
+    var body: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 8) {
+                if !store.customKeyName.isEmpty {
+                    Text(store.customKeyName)
+                        .font(.system(size: 12, weight: .semibold))
+                        .padding(.horizontal, 10).frame(height: 30)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(Color.accentColor))
+                        .foregroundStyle(.white)
+                    Button { stop(); store.setCustomKey(code: nil, name: "") } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }.buttonStyle(.plain).foregroundStyle(.secondary).help("Remove the custom key")
+                }
+                Button(recording ? "Press a key… (Esc to cancel)"
+                                 : (store.customKeyName.isEmpty ? "Add a custom key…" : "Change")) {
+                    recording ? stop() : start()
+                }
+            }
+            if recording || !store.customKeyName.isEmpty {
+                Text("Works like the keys above. A normal key such as F13 stops doing its usual job while it is your trigger.")
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onDisappear { stop() }
+    }
+
+    private func start() {
+        recording = true
+        CustomTriggerKey.shared.paused = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
+            let code = Int(event.keyCode)
+            if event.type == .keyDown {
+                if code == 53 { stop(); return nil }          // Esc cancels
+                store.setCustomKey(code: code, name: CustomTriggerKey.displayName(
+                    keyCode: code, characters: event.charactersIgnoringModifiers))
+                stop()
+                return nil
+            }
+            // A modifier: take it on the press, not the release.
+            guard CustomTriggerKey.isModifier(code),
+                  !event.modifierFlags.intersection([.command, .option, .control, .shift, .function, .capsLock]).isEmpty
+            else { return event }
+            store.setCustomKey(code: code, name: CustomTriggerKey.displayName(keyCode: code, characters: nil))
+            stop()
+            return event
+        }
+    }
+
+    private func stop() {
+        if let m = monitor { NSEvent.removeMonitor(m) }
+        monitor = nil
+        recording = false
+        CustomTriggerKey.shared.paused = false
     }
 }
 

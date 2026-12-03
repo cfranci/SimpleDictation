@@ -9,6 +9,41 @@ struct DictionaryEntry: Codable, Identifiable, Equatable {
     var write: String
 }
 
+/// Which characters dictation may type. Stored one bool per key so a new rule
+/// added later defaults to on for existing users.
+struct CharacterRules: Equatable {
+    var periods = true
+    var finalPeriod = true
+    var commas = true
+    var questionMarks = true
+    var exclamationMarks = true
+    var colons = true
+    var quotes = true
+    var dashes = true
+    var brackets = true
+    var symbols = true
+    var capitals = true
+
+    private static let fields: [(String, WritableKeyPath<CharacterRules, Bool>)] = [
+        ("char.periods", \.periods), ("char.finalPeriod", \.finalPeriod), ("char.commas", \.commas),
+        ("char.questionMarks", \.questionMarks), ("char.exclamationMarks", \.exclamationMarks),
+        ("char.colons", \.colons), ("char.quotes", \.quotes), ("char.dashes", \.dashes),
+        ("char.brackets", \.brackets), ("char.symbols", \.symbols), ("char.capitals", \.capitals),
+    ]
+
+    static func load() -> CharacterRules {
+        var r = CharacterRules()
+        for (key, path) in fields {
+            if let v = UserDefaults.standard.object(forKey: key) as? Bool { r[keyPath: path] = v }
+        }
+        return r
+    }
+
+    func save() {
+        for (key, path) in Self.fields { UserDefaults.standard.set(self[keyPath: path], forKey: key) }
+    }
+}
+
 /// The custom dictionary plus rule-based cleanup. Runs entirely on-device and
 /// synchronously, on every transcript, before it is typed or shown as a caption.
 /// (The optional language-model pass lives in AIPolish.)
@@ -68,11 +103,77 @@ enum TextPolish {
         return apply(text, entries: entries, cleanup: cleanupEnabled, language: lang)
     }
 
-    static func apply(_ text: String, entries: [DictionaryEntry], cleanup: Bool, language: String) -> String {
+    static func apply(_ text: String, entries: [DictionaryEntry], cleanup: Bool, language: String,
+                      characters: CharacterRules = TextPolish.characterRules) -> String {
         var s = text
         if cleanup { s = self.cleanup(s, language: language) }
+        // Character rules run before the dictionary, so a dictionary entry the
+        // user typed with capitals or punctuation always wins.
+        s = applyCharacters(s, rules: characters)
         s = applyDictionary(s, entries: entries)
         return s
+    }
+
+    // MARK: Characters (advanced)
+
+    /// Which characters dictation is allowed to type. Everything is on by
+    /// default, which leaves the engine's own punctuation and capitals alone.
+    static var characterRules: CharacterRules {
+        get {
+            lock.lock(); defer { lock.unlock() }
+            if let c = cachedRules { return c }
+            let loaded = CharacterRules.load()
+            cachedRules = loaded
+            return loaded
+        }
+        set {
+            lock.lock(); cachedRules = newValue; lock.unlock()
+            newValue.save()
+        }
+    }
+    private static var cachedRules: CharacterRules?
+
+    static func applyCharacters(_ text: String, rules r: CharacterRules) -> String {
+        guard r != CharacterRules() else { return text }
+        var s = text
+        let stop = r.periods ? "." : ""
+        let pause = r.commas ? "," : ""
+
+        if !r.dashes {
+            s = replace(s, "\\s*[\u{2014}\u{2013}]\\s*|\\s+-\\s+", " ")   // em/en dash, spaced hyphen
+            s = replace(s, "\u{2026}|\\.{3,}", stop)                     // ellipsis
+        }
+        if !r.questionMarks { s = replace(s, "\u{00BF}", ""); s = replace(s, "\\?+", stop) }
+        if !r.exclamationMarks { s = replace(s, "\u{00A1}", ""); s = replace(s, "!+", stop) }
+        if !r.colons {
+            s = replace(s, ";", pause)
+            s = replace(s, ":(?!\\d)", pause)                           // keeps 3:30
+        }
+        if !r.commas { s = replace(s, ",(?!\\d)", "") }                 // keeps 1,000
+        if !r.quotes {
+            s = replace(s, "[\"\u{201C}\u{201D}\u{00AB}\u{00BB}]", "")
+            // Single quotes, but never the apostrophe inside a word (don't).
+            s = replace(s, "(?<![\\p{L}\\p{N}])['\u{2018}\u{2019}]|['\u{2018}\u{2019}](?![\\p{L}\\p{N}])", "")
+        }
+        if !r.brackets { s = replace(s, "[()\\[\\]{}]", "") }
+        if !r.symbols { s = replace(s, "[$%&@#+=*^~|<>/\\\\_\u{20AC}\u{00A3}]", "") }
+        if !r.periods {
+            // Sentence periods only: keeps 3.14 and example.com.
+            s = replace(s, "\\.{2,}", "")
+            s = replace(s, "\\.(?=\\s|$|[\"'\u{201D}\u{2019})\\]])", "")
+        } else if !r.finalPeriod {
+            s = replace(s, "(?<!\\.)\\.\\s*$", "")
+        }
+        if !r.capitals { s = s.lowercased() }
+
+        // Tidy what the removals leave behind.
+        s = replace(s, "[ \\t]+([,.!?;:])", "$1")
+        s = replace(s, ",{2,}", ",")
+        s = replace(s, "(?<!\\.)\\.\\.(?!\\.)", ".")
+        s = replace(s, ",\\s*([.!?])", "$1")
+        s = replace(s, "[ \\t]{2,}", " ")
+        s = replace(s, "^[,;:\\s]+", "")
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     // MARK: Cleanup

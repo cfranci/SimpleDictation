@@ -57,6 +57,62 @@ enum DotSpeed: String, CaseIterable {
     }
 }
 
+/// What sits in the middle of the indicator.
+enum DotSymbol: String, CaseIterable {
+    case mic, dot, ring, diamond, square, triangle, star, heart, bolt, sparkle, waveform, none, emoji
+
+    /// The little shapes offered in Settings. Emoji is opt-in and listed apart.
+    static let shapes: [DotSymbol] = [.mic, .dot, .ring, .diamond, .square, .triangle, .star, .heart,
+                                      .bolt, .sparkle, .waveform, .none]
+
+    var title: String {
+        switch self {
+        case .mic: return "Microphone"
+        case .none: return "Nothing"
+        default: return rawValue.capitalized
+        }
+    }
+
+    /// SF Symbol used to draw the shape (the mic is drawn by hand).
+    var systemName: String? {
+        switch self {
+        case .mic:      return "mic.fill"
+        case .dot:      return "circle.fill"
+        case .ring:     return "circle"
+        case .diamond:  return "diamond.fill"
+        case .square:   return "square.fill"
+        case .triangle: return "triangle.fill"
+        case .star:     return "star.fill"
+        case .heart:    return "heart.fill"
+        case .bolt:     return "bolt.fill"
+        case .sparkle:  return "sparkle"
+        case .waveform: return "waveform"
+        case .none:     return "circle.slash"
+        case .emoji:    return nil
+        }
+    }
+
+    /// The shape (or emoji) as an image `side` points wide, in `color`.
+    func image(side: CGFloat, color: NSColor, emoji: String) -> NSImage? {
+        if self == .emoji {
+            let font = NSFont.systemFont(ofSize: side * 0.82)
+            let text = NSAttributedString(string: emoji, attributes: [.font: font])
+            let size = text.size()
+            guard size.width > 0 else { return nil }
+            return NSImage(size: size, flipped: false) { _ in text.draw(at: .zero); return true }
+        }
+        guard self != .none, let name = systemName,
+              let base = NSImage(systemSymbolName: name, accessibilityDescription: title)?
+                .withSymbolConfiguration(.init(pointSize: side * 0.72, weight: .semibold)) else { return nil }
+        return NSImage(size: base.size, flipped: false) { rect in
+            base.draw(in: rect)
+            color.set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
+    }
+}
+
 /// Renders the animated multicolor recording indicator.
 enum DotEffect {
     private static func hue(_ h: CGFloat, _ s: CGFloat = 0.9, _ b: CGFloat = 1.0) -> NSColor {
@@ -85,6 +141,12 @@ enum DotEffect {
             let h = 0.33 + 0.57 * t                 // 0.33 green … 0.90 pink
             return (hue(h), hue(h + 0.08))
         case .custom:
+            // A picked color wins over the legacy hue slider value.
+            if let c = DotSettings.customColor?.usingColorSpace(.deviceRGB) {
+                var h: CGFloat = 0, s: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+                c.getHue(&h, saturation: &s, brightness: &b, alpha: &a)
+                return (c, hue(h + 0.08, s, max(0.25, b * 0.8)))
+            }
             return (hue(customHue), hue(customHue + 0.12))
         default:
             let p = style.palette
@@ -187,6 +249,26 @@ enum DotSettings {
         get { DotSpeed(rawValue: UserDefaults.standard.string(forKey: "dotSpeed") ?? "") ?? .normal }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "dotSpeed") }
     }
+    /// Continuous animation speed (0.25× … 6×). Falls back to the old
+    /// slow/normal/fast choice for anyone who never touched the slider.
+    static let speedRange: ClosedRange<Double> = 0.25...6
+    static var speedMultiplier: CGFloat {
+        get {
+            if let v = UserDefaults.standard.object(forKey: "dotSpeedMultiplier") as? Double {
+                return CGFloat(min(speedRange.upperBound, max(speedRange.lowerBound, v)))
+            }
+            return speed.multiplier
+        }
+        set { UserDefaults.standard.set(Double(newValue), forKey: "dotSpeedMultiplier") }
+    }
+    /// The user's own indicator color (used by the Custom style).
+    static var customColor: NSColor? {
+        get { UserDefaults.standard.string(forKey: "customDotColor").flatMap { NSColor(hexString: $0) } }
+        set {
+            if let c = newValue { UserDefaults.standard.set(c.hexString, forKey: "customDotColor") }
+            else { UserDefaults.standard.removeObject(forKey: "customDotColor") }
+        }
+    }
     static var customHue: CGFloat {
         get {
             let v = UserDefaults.standard.object(forKey: "customDotHue") as? Double
@@ -210,6 +292,25 @@ enum DotSettings {
             return CGFloat(v ?? 0.25)
         }
         set { UserDefaults.standard.set(Double(newValue), forKey: "dotIdleOpacity") }
+    }
+    /// The shape in the middle of the floating button. Microphone unless changed.
+    static var symbol: DotSymbol {
+        get {
+            guard showMicSymbol else { return .none }
+            let stored = DotSymbol(rawValue: UserDefaults.standard.string(forKey: "dotSymbol") ?? "") ?? .mic
+            if stored == .none { return .mic }
+            if stored == .emoji, emoji.isEmpty { return .mic }
+            return stored
+        }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: "dotSymbol")
+            showMicSymbol = newValue != .none
+        }
+    }
+    /// The emoji used when the symbol is set to emoji.
+    static var emoji: String {
+        get { UserDefaults.standard.string(forKey: "dotEmoji") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "dotEmoji") }
     }
     /// Whether to draw the microphone glyph on the floating button.
     static var showMicSymbol: Bool {

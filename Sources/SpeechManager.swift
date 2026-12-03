@@ -171,9 +171,9 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         }
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        // Keep audio on this Mac whenever Apple has an on-device model for the
-        // language. Only languages without one fall back to Apple's servers.
-        request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
+        // Allow server fallback so partials stream smoothly word-by-word
+        // (on-device delivers delayed/chunky results and fails when Siri is off).
+        request.requiresOnDeviceRecognition = false
         request.contextualStrings = TextPolish.vocabulary
         request.addsPunctuation = true
         captionRecognizer = recognizer
@@ -274,13 +274,59 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         }
 
         availableMics = mics
-        if selectedMicID == 0, let first = mics.first {
-            selectedMicID = first.id
+        if selectedMicID == 0 {
+            // Restore the mic the user picked (by UID: device IDs change across
+            // launches). With no saved pick, follow the system default input
+            // rather than whichever device CoreAudio happens to list first.
+            if let uid = UserDefaults.standard.string(forKey: Self.micUIDKey),
+               let saved = mics.first(where: { Self.deviceUID($0.id) == uid }) {
+                selectedMicID = saved.id
+            } else if let def = Self.systemDefaultInput(), mics.contains(where: { $0.id == def }) {
+                selectedMicID = def
+            } else if let first = mics.first {
+                selectedMicID = first.id
+            }
+            if let chosen = mics.first(where: { $0.id == selectedMicID }) {
+                slog("Mic: \(chosen.name)")
+            }
         }
     }
 
     func selectMic(_ deviceID: AudioDeviceID) {
         selectedMicID = deviceID
+        if let uid = Self.deviceUID(deviceID) {
+            UserDefaults.standard.set(uid, forKey: Self.micUIDKey)
+        }
+        if let chosen = availableMics.first(where: { $0.id == deviceID }) {
+            slog("Mic selected: \(chosen.name)")
+        }
+    }
+
+    static let micUIDKey = "selectedMicUID"
+
+    private static func deviceUID(_ id: AudioDeviceID) -> String? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyDeviceUID,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var uid: CFString = "" as CFString
+        var size = UInt32(MemoryLayout<CFString>.size)
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &uid) == noErr else { return nil }
+        let s = uid as String
+        return s.isEmpty ? nil : s
+    }
+
+    private static func systemDefaultInput() -> AudioDeviceID? {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var id = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &id) == noErr, id != 0 else { return nil }
+        return id
     }
 
     private func setInputDevice(_ deviceID: AudioDeviceID) {
@@ -422,7 +468,7 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         }
 
         recognitionRequest.shouldReportPartialResults = true
-        recognitionRequest.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
+        recognitionRequest.requiresOnDeviceRecognition = false
         recognitionRequest.contextualStrings = TextPolish.vocabulary
         if #available(macOS 13.0, *) {
             recognitionRequest.addsPunctuation = true
@@ -602,7 +648,7 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         // so buffers immediately flow to the new request with no gap.
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        request.requiresOnDeviceRecognition = recognizer.supportsOnDeviceRecognition
+        request.requiresOnDeviceRecognition = false
         request.contextualStrings = TextPolish.vocabulary
         if #available(macOS 13.0, *) {
             request.addsPunctuation = true
@@ -674,8 +720,17 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         return String(currentLocale.prefix(2))
     }
 
+    /// Whistle only knows these languages; anything else must be auto-detected.
+    private var whistleLanguageCode: String? {
+        let code = whisperLanguageCode
+        return ["en", "de", "fr", "es", "it", "nl", "pl"].contains(code) ? code : nil
+    }
+
     func preloadWhisperModel() {
         guard #available(macOS 14, *) else { return }
+        // Only a Whisper engine needs a Whisper model. Whistle is bundled, and
+        // Apple Speech has none, so neither should fetch or load Whisper Base.
+        guard engineMode != "apple", !isWhistleEngine, !isMoonshineEngine else { return }
         let model = whisperModel(for: engineMode)
         NSLog("[SimpleDictation] Pre-loading whisper model: %@", model.rawValue)
         Task {
@@ -759,7 +814,11 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         isProcessing = true
         DispatchQueue.global(qos: .userInteractive).async { [weak self] in
             guard let self = self else { return }
-            let text = self.whistleManager.transcribe(samples: samples, language: nil, keywords: SpeechManager.whistleKeywords)
+            let text = self.whistleManager.transcribe(samples: samples, language: self.whistleLanguageCode, keywords: SpeechManager.whistleKeywords)
+            // Keep the most recent take (this Mac only, overwritten each time)
+            // so a garbled transcript can be replayed against the engine.
+            SpeechManager.saveLastTake(samples)
+            self.slog("Whistle take: \(String(format: "%.1f", Double(samples.count) / 16000))s -> \(text.count) chars")
             DispatchQueue.main.async {
                 guard !text.isEmpty, !self.isSilenceHallucination(text) else {
                     self.isProcessing = false
@@ -881,7 +940,7 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         if isWhistleEngine {
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 guard let self = self else { return }
-                let text = self.whistleManager.transcribe(samples: samples, language: nil, keywords: SpeechManager.whistleKeywords)
+                let text = self.whistleManager.transcribe(samples: samples, language: self.whistleLanguageCode, keywords: SpeechManager.whistleKeywords)
                 DispatchQueue.main.async {
                     self.isIncrementalTranscribing = false
                     guard self.whisperSessionID == sessionID, self.isRecording, !text.isEmpty else { return }
@@ -1276,6 +1335,25 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         up?.post(tap: .cghidEventTap)
     }
 
+    /// Writes the take as a 16 kHz mono float WAV, owner-readable only.
+    static func saveLastTake(_ samples: [Float]) {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("SimpleDictation", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("last-take.wav")
+        let dataBytes = UInt32(samples.count * 4)
+        var header = Data()
+        func le<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { header.append(contentsOf: $0) } }
+        header.append(contentsOf: Array("RIFF".utf8)); le(UInt32(36) + dataBytes)
+        header.append(contentsOf: Array("WAVEfmt ".utf8)); le(UInt32(16))
+        le(UInt16(3)); le(UInt16(1)); le(UInt32(16000)); le(UInt32(64000)); le(UInt16(4)); le(UInt16(32))
+        header.append(contentsOf: Array("data".utf8)); le(dataBytes)
+        var data = header
+        samples.withUnsafeBufferPointer { data.append(UnsafeBufferPointer(start: $0.baseAddress, count: $0.count)) }
+        try? data.write(to: url, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
     /// Custom-dictionary words as Whistle expects them: newline-separated, or nil.
     static var whistleKeywords: String? {
         let words = TextPolish.vocabulary
@@ -1325,7 +1403,12 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
         if AIPolish.enabled, !incrementalActive, AIPolish.isAvailable {
             Task { [weak self] in
                 let polished = await AIPolish.polish(cleaned) ?? cleaned
-                await MainActor.run { self?.deliver(polished) }
+                // The model re-punctuates freely, so the user's character rules
+                // and dictionary get the last word.
+                let final = TextPolish.applyDictionary(
+                    TextPolish.applyCharacters(polished, rules: TextPolish.characterRules),
+                    entries: TextPolish.entries)
+                await MainActor.run { self?.deliver(final) }
             }
             return
         }

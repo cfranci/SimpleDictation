@@ -85,8 +85,23 @@ final class DictationSettingsStore: ObservableObject {
 
     // Recording indicator
     @Published var dotStyle: DotStyle { didSet { DotSettings.style = dotStyle } }
-    @Published var dotSpeed: DotSpeed { didSet { DotSettings.speed = dotSpeed } }
-    @Published var customHue: Double  { didSet { DotSettings.customHue = CGFloat(customHue) } }
+    @Published var dotSpeed: Double   { didSet { DotSettings.speedMultiplier = CGFloat(dotSpeed) } }
+    /// Picking a color switches the style to Custom, since that is the style that uses it.
+    @Published var customColor: Color {
+        didSet {
+            DotSettings.customColor = NSColor(customColor)
+            if dotStyle != .custom { dotStyle = .custom }
+        }
+    }
+    @Published var showMenuBarIcon: Bool { didSet { guard !suppress else { return }; statusBar?.showMenuBarIcon = showMenuBarIcon } }
+    /// Name of the user's extra trigger key, or "" when there is none.
+    @Published var customKeyName: String
+
+    func setCustomKey(code: Int?, name: String) {
+        CustomTriggerKey.shared.set(keyCode: code, name: name)
+        customKeyName = CustomTriggerKey.shared.name
+        applyModifiers()
+    }
     @Published var dotOpacity: Double { didSet { DotSettings.opacity = CGFloat(dotOpacity) } }
     @Published var idleOpacity: Double { didSet { DotSettings.idleOpacity = CGFloat(idleOpacity) } }
     @Published var motionWave: Bool    { didSet { setMotion(.wave, motionWave) } }
@@ -95,6 +110,17 @@ final class DictationSettingsStore: ObservableObject {
     @Published var motionBreathe: Bool { didSet { setMotion(.breathe, motionBreathe) } }
     @Published var iconSize: Double    { didSet { guard !suppress else { return }; UserDefaults.standard.set(Int(iconSize), forKey: "floatingMicSize"); statusBar?.onSizeChanged?(CGFloat(iconSize)) } }
     @Published var showMicSymbol: Bool { didSet { DotSettings.showMicSymbol = showMicSymbol } }
+    @Published var dotSymbol: DotSymbol = DotSettings.symbol {
+        didSet { DotSettings.symbol = dotSymbol; showMicSymbol = dotSymbol != .none }
+    }
+    @Published var dotEmoji: String = DotSettings.emoji { didSet { DotSettings.emoji = dotEmoji } }
+    /// Emoji are offered only after this is switched on.
+    @Published var allowEmoji: Bool = UserDefaults.standard.bool(forKey: "dotAllowEmoji") {
+        didSet {
+            UserDefaults.standard.set(allowEmoji, forKey: "dotAllowEmoji")
+            if !allowEmoji, dotSymbol == .emoji { dotSymbol = .mic }
+        }
+    }
 
     // Captions
     @Published var captionsEnabled: Bool    { didSet { cap.enabled = captionsEnabled } }
@@ -114,9 +140,11 @@ final class DictationSettingsStore: ObservableObject {
     @Published var pausedApps: Set<String> { didSet { guard !suppress else { return }; MediaController.shared.apps = Array(pausedApps).sorted() } }
 
     // Writing
+    @Published var muteCalls: Bool = CallMuter.shared.enabled { didSet { CallMuter.shared.enabled = muteCalls } }
     @Published var cleanupEnabled: Bool { didSet { TextPolish.cleanupEnabled = cleanupEnabled } }
     @Published var aiPolish: Bool       { didSet { AIPolish.enabled = aiPolish } }
     @Published var dictionary: [DictionaryEntry] { didSet { TextPolish.entries = dictionary } }
+    @Published var characters: CharacterRules { didSet { TextPolish.characterRules = characters } }
 
     var mics: [SpeechManager.AudioDeviceInfo] { speechManager?.availableMics ?? [] }
 
@@ -155,7 +183,7 @@ final class DictationSettingsStore: ObservableObject {
         if modControl { set.insert("control") }
         if modOption { set.insert("option") }
         if modCommand { set.insert("command") }
-        if set.isEmpty {           // never allow zero modifiers — re-arm Fn
+        if set.isEmpty, customKeyName.isEmpty {   // never allow zero triggers: re-arm Fn
             suppress = true; modFn = true; suppress = false
             set = ["fn"]
         }
@@ -179,7 +207,7 @@ final class DictationSettingsStore: ObservableObject {
 
     init() {
         let d = UserDefaults.standard
-        engine = d.string(forKey: "dictationEngine") ?? "apple"
+        engine = d.string(forKey: "dictationEngine") ?? "whistle"
         locale = d.string(forKey: "dictationLocale") ?? "en-US"
         micID = 0
         keepOnlyModel = d.bool(forKey: "keepOnlySelectedModel")
@@ -195,8 +223,11 @@ final class DictationSettingsStore: ObservableObject {
         triggerMode = d.string(forKey: "triggerMode") ?? "hold"
 
         dotStyle = DotSettings.style
-        dotSpeed = DotSettings.speed
-        customHue = Double(DotSettings.customHue)
+        dotSpeed = Double(DotSettings.speedMultiplier)
+        customColor = Color(DotSettings.customColor
+            ?? NSColor(hue: DotSettings.customHue, saturation: 0.9, brightness: 1, alpha: 1))
+        showMenuBarIcon = (d.object(forKey: "showMenuBarIcon") as? Bool) ?? true
+        customKeyName = CustomTriggerKey.shared.name
         dotOpacity = Double(DotSettings.opacity)
         idleOpacity = Double(DotSettings.idleOpacity)
         let motions = DotSettings.motions
@@ -225,50 +256,183 @@ final class DictationSettingsStore: ObservableObject {
         cleanupEnabled = TextPolish.cleanupEnabled
         aiPolish = AIPolish.enabled
         dictionary = TextPolish.entries
+        characters = TextPolish.characterRules
+    }
+
+    /// Re-read the values the right-click menu can also change, so Settings
+    /// never shows a stale switch after the menu was used.
+    func syncFromMenu() {
+        suppress = true
+        if let sb = statusBar { appEnabled = sb.isEnabled }
+        if let sm = speechManager { incrementalMode = sm.incrementalMode; micID = sm.selectedMicID; locale = sm.currentLocale }
+        let d = UserDefaults.standard
+        engine = d.string(forKey: "dictationEngine") ?? engine
+        keepOnlyModel = d.bool(forKey: "keepOnlySelectedModel")
+        clipboardCycling = d.bool(forKey: "clipboardCyclingEnabled")
+        iconSize = Double(d.object(forKey: "floatingMicSize") as? Int ?? 40)
+        if let sb = statusBar { showMenuBarIcon = sb.showMenuBarIcon }
+        pauseMediaEnabled = MediaController.shared.enabled
+        pauseMethod = MediaController.shared.method.rawValue
+        pausedApps = Set(MediaController.shared.apps)
+        suppress = false
+        captionsEnabled = cap.enabled
     }
 }
 
 /// A small live-animated preview of the recording dot with the current style.
 struct DotPreview: View {
     @ObservedObject var store: DictationSettingsStore
+    /// false shows the idle look, so the idle opacity can be judged too.
+    var recording: Bool = true
+
     var body: some View {
-        TimelineView(.animation) { timeline in
-            let phase = timeline.date.timeIntervalSinceReferenceDate
-                .truncatingRemainder(dividingBy: .pi * 2) * Double(store.dotSpeed.multiplier)
-            let motions = currentMotions()
-            if let img = DotEffect.image(style: store.dotStyle, motions: motions,
-                                         phase: CGFloat(phase), customHue: CGFloat(store.customHue),
-                                         size: 44, opacity: CGFloat(store.dotOpacity)) {
-                Image(nsImage: img).resizable().aspectRatio(contentMode: .fit)
-            } else {
-                Circle().fill(.red)
+        GeometryReader { geo in
+            let side = min(geo.size.width, geo.size.height)
+            TimelineView(.animation) { timeline in
+                let t = timeline.date.timeIntervalSinceReferenceDate
+                // Same rate as the real indicator: 3.6 rad/s at 1×.
+                let phase = (t * 3.6 * store.dotSpeed).truncatingRemainder(dividingBy: .pi * 2)
+                IndicatorPreview(recording: recording, phase: CGFloat(phase),
+                                 level: CGFloat(0.35 + 0.3 * sin(t * 2.6)))
+                    // The real view is the circle plus its padding and a label strip.
+                    .frame(width: max(20, side - 14), height: max(34, side))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
-    private func currentMotions() -> Set<DotMotion> {
-        var s: Set<DotMotion> = []
-        if store.motionWave { s.insert(.wave) }
-        if store.motionSpin { s.insert(.spin) }
-        if store.motionRipple { s.insert(.ripple) }
-        if store.motionBreathe { s.insert(.breathe) }
-        return s
+}
+
+/// One small tile in a picker row: just the shape, with a ring when chosen.
+private struct PickTile<Content: View>: View {
+    let selected: Bool
+    let help: String
+    let action: () -> Void
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        Button(action: action) {
+            content()
+                .frame(width: 28, height: 28)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(selected ? 0.14 : 0.05)))
+                .overlay(RoundedRectangle(cornerRadius: 7)
+                    .stroke(selected ? Color.accentColor : .clear, lineWidth: 2))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+}
+
+/// Indicator colours as little dots instead of a list of names.
+struct SwatchPicker: View {
+    @ObservedObject var store: DictationSettingsStore
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("Color").frame(width: 52, alignment: .leading)
+            ForEach(DotStyle.allCases, id: \.self) { style in
+                PickTile(selected: store.dotStyle == style, help: style.title, action: { store.dotStyle = style }) {
+                    let tones = DotEffect.colors(style: style, phase: style == .rainbow ? 0.6 : 1.2,
+                                                 customHue: DotSettings.customHue)
+                    Circle()
+                        .fill(style == .rainbow
+                              ? AnyShapeStyle(AngularGradient(colors: [.red, .orange, .yellow, .green, .blue, .purple, .red],
+                                                              center: .center))
+                              : AnyShapeStyle(LinearGradient(colors: [Color(tones.0), Color(tones.1)],
+                                                             startPoint: .top, endPoint: .bottom)))
+                        .frame(width: 18, height: 18)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+/// What sits in the middle of the indicator: a row of small shapes, and
+/// emoji only once they are switched on.
+struct SymbolPicker: View {
+    @ObservedObject var store: DictationSettingsStore
+    private static let quickEmoji = ["🎙️", "🔥", "⚡️", "👻", "🎃", "🤖", "💬", "🦊", "🌈", "💀"]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("Shape").frame(width: 52, alignment: .leading)
+                ForEach(DotSymbol.shapes, id: \.self) { symbol in
+                    PickTile(selected: store.dotSymbol == symbol, help: symbol.title,
+                             action: { store.dotSymbol = symbol }) {
+                        Image(systemName: symbol.systemName ?? "circle")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(symbol == .none ? .secondary : .primary)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            Toggle("Let me use an emoji instead", isOn: $store.allowEmoji).font(.callout)
+            if store.allowEmoji {
+                HStack(spacing: 6) {
+                    Text("Emoji").frame(width: 52, alignment: .leading)
+                    ForEach(Self.quickEmoji, id: \.self) { emoji in
+                        PickTile(selected: store.dotSymbol == .emoji && store.dotEmoji == emoji, help: emoji,
+                                 action: { pick(emoji) }) {
+                            Text(emoji).font(.system(size: 15))
+                        }
+                    }
+                    TextField("Any", text: Binding(
+                        get: { Self.quickEmoji.contains(store.dotEmoji) ? "" : store.dotEmoji },
+                        set: { typed in
+                            // Keep only the last thing typed, so it is always one emoji.
+                            if let last = typed.last { pick(String(last)) }
+                        }))
+                        .textFieldStyle(.roundedBorder)
+                        .multilineTextAlignment(.center)
+                        .frame(width: 44)
+                        .help("Type or paste any emoji (Control-Command-Space opens the emoji picker).")
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+    }
+
+    private func pick(_ emoji: String) {
+        store.dotEmoji = emoji
+        store.dotSymbol = .emoji
+    }
+}
+
+/// Hosts the real floating-indicator view, so the preview is drawn by the exact
+/// code that draws the indicator on screen: ring, mic glyph, opacity and all.
+struct IndicatorPreview: NSViewRepresentable {
+    var recording: Bool
+    var phase: CGFloat
+    var level: CGFloat
+
+    func makeNSView(context: Context) -> MicPillView { MicPillView(frame: .zero) }
+
+    func updateNSView(_ view: MicPillView, context: Context) {
+        view.isRecording = recording
+        view.effectPhase = phase
+        view.audioLevel = recording ? level : 0
+        view.needsDisplay = true
     }
 }
 
 // MARK: - Stepped settings (one major setting per page)
 
 enum SettingPageID: String, CaseIterable, Identifiable {
+    case general
     case engine, microphone, language
     case triggerMode, triggerKeys
     case indicator, captions
-    case cleanup, dictionary
-    case incremental, clipboard, media
+    case cleanup, dictionary, characters
+    case incremental, clipboard, media, callMute
     case license
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .general:      return "General"
         case .engine:       return "Engine"
         case .microphone:   return "Microphone"
         case .language:     return "Language"
@@ -278,15 +442,18 @@ enum SettingPageID: String, CaseIterable, Identifiable {
         case .captions:     return "Captions"
         case .cleanup:      return "Cleanup"
         case .dictionary:   return "Dictionary"
+        case .characters:   return "Characters"
         case .incremental:  return "Paste as you speak"
         case .clipboard:    return "Clipboard cycling"
         case .media:        return "Pause media"
+        case .callMute:     return "Mute on calls"
         case .license:      return "License"
         }
     }
 
     var icon: String {
         switch self {
+        case .general:      return "power"
         case .engine:       return "cpu"
         case .microphone:   return "mic.fill"
         case .language:     return "globe"
@@ -296,9 +463,11 @@ enum SettingPageID: String, CaseIterable, Identifiable {
         case .captions:     return "captions.bubble.fill"
         case .cleanup:      return "wand.and.stars"
         case .dictionary:   return "character.book.closed.fill"
+        case .characters:   return "textformat.abc.dottedunderline"
         case .incremental:  return "text.cursor"
         case .clipboard:    return "doc.on.clipboard.fill"
         case .media:        return "speaker.slash.fill"
+        case .callMute:     return "mic.slash.fill"
         case .license:      return "key.fill"
         }
     }
@@ -367,16 +536,17 @@ struct SettingPage<Content: View>: View {
 
 struct SettingsView: View {
     @ObservedObject var store: DictationSettingsStore
-    @State private var selection: SettingPageID? = .engine
+    @State private var selection: SettingPageID? = .general
     @State private var showLargeModels = false
 
     private let order = SettingPageID.allCases
     private let groups: [(String, [SettingPageID])] = [
+        ("App", [.general]),
         ("Recognition", [.engine, .microphone, .language]),
         ("Input", [.triggerMode, .triggerKeys]),
         ("Feedback", [.indicator, .captions]),
-        ("Writing", [.cleanup, .dictionary]),
-        ("Extras", [.incremental, .clipboard, .media]),
+        ("Writing", [.cleanup, .dictionary, .characters]),
+        ("Extras", [.incremental, .clipboard, .media, .callMute]),
         ("Purchase", [.license]),
     ]
 
@@ -385,14 +555,15 @@ struct SettingsView: View {
             sidebar
             Divider()
             VStack(spacing: 0) {
-                page(selection ?? .engine)
+                page(selection ?? .general)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
                 stepBar
             }
         }
         .frame(width: 780, height: 560)
-        .onAppear { store.speechManager?.refreshMicList() }
+        .onAppear { store.speechManager?.refreshMicList(); store.syncFromMenu() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in store.syncFromMenu() }
         .onReceive(store.$requestedPage) { page in
             if let page { selection = page; store.requestedPage = nil }
         }
@@ -417,7 +588,7 @@ struct SettingsView: View {
     }
 
     private func sidebarRow(_ id: SettingPageID) -> some View {
-        let isSel = (selection ?? .engine) == id
+        let isSel = (selection ?? .general) == id
         return Button { selection = id } label: {
             HStack(spacing: 9) {
                 Image(systemName: id.icon)
@@ -433,11 +604,12 @@ struct SettingsView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focusable(false)
         .padding(.horizontal, 8)
     }
 
     private var stepBar: some View {
-        let sel = selection ?? .engine
+        let sel = selection ?? .general
         let idx = order.firstIndex(of: sel) ?? 0
         return HStack {
             Button { if idx > 0 { selection = order[idx - 1] } } label: {
@@ -456,6 +628,45 @@ struct SettingsView: View {
     @ViewBuilder
     private func page(_ id: SettingPageID) -> some View {
         switch id {
+        case .general:
+            SettingPage(icon: id.icon, title: "General",
+                        subtitle: "Turn dictation on or off, and see at a glance whether each permission is actually working.") {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Toggle(isOn: $store.appEnabled) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Dictation is on")
+                                Text("When off, the trigger keys do nothing until you turn it back on.")
+                                    .font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }.toggleStyle(.switch)
+                        Divider()
+                        PermissionStatusList()
+                        Divider()
+                        Text("MENU BAR ICON").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                        Toggle(isOn: $store.showMenuBarIcon) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Show the menu bar icon")
+                                Text("Hide it to keep the menu bar clear. The floating mic keeps working, and right-clicking it opens the same menu.")
+                                    .font(.caption2).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }.toggleStyle(.switch)
+                        HStack(spacing: 8) {
+                            Button("Reset menu bar icon") { store.statusBar?.resetMenuBarIcon(); store.syncFromMenu() }
+                                .help("Puts the icon back if macOS dropped it from a crowded menu bar.")
+                            Button("Setup assistant…") { OnboardingWindowController.shared.show() }
+                            Button("Restart app") { store.statusBar?.restartApp() }
+                        }
+                    }
+                    .padding(.trailing, 6)
+                }.frame(maxHeight: 340)
+            }
+        case .characters:
+            SettingPage(icon: id.icon, title: "Characters",
+                        subtitle: "Advanced. Choose which characters dictation is allowed to type. Turn one off and it is left out of everything you dictate.") {
+                CharacterRulesEditor(rules: $store.characters)
+            }
         case .engine:
             SettingPage(icon: id.icon, title: "Dictation engine",
                         subtitle: "The on-device model that turns your voice into text. Your audio never leaves your Mac.") {
@@ -498,33 +709,45 @@ struct SettingsView: View {
                                description: "Hold a trigger key while you speak, release to type. Tap it twice quickly for Return.",
                                selected: store.triggerMode == "hold") { store.triggerMode = "hold" }
                     OptionCard(title: "Hands-free",
-                               description: "Double-tap a trigger key to start listening. Tap once to stop, or double-tap to stop and press Return.",
+                               description: "Double-tap a trigger key to start listening. Tap once to stop, or double-tap to stop and press Return. Holding the key does nothing here, and using it in a shortcut like ⌘C doesn't count as a tap.",
                                selected: store.triggerMode == "toggle") { store.triggerMode = "toggle" }
-                    if store.triggerMode == "toggle" { DictationConflictNotice() }
+                    OptionCard(title: "Both",
+                               description: "Hold to talk like always, or double-tap to keep listening hands-free. While hands-free, tap once to stop or double-tap to stop and press Return. Double-tap for Return on its own isn't available here.",
+                               selected: store.triggerMode == "both") { store.triggerMode = "both" }
+                    if store.triggerMode != "hold" { DictationConflictNotice() }
                 }
             }
         case .triggerKeys:
             SettingPage(icon: id.icon, title: "Trigger keys",
-                        subtitle: "Tap a key to turn it on or off. Highlighted keys start dictation. At least one stays on.") {
-                VStack(spacing: 14) {
-                    KeycapKeyboard(store: store)
-                    Toggle("I'm using a non-Mac (PC) keyboard", isOn: $store.pcKeyboard).font(.callout)
-                }
+                        subtitle: "Tap a key to turn it on or off. Highlighted keys start dictation. At least one trigger stays on.") {
+                ScrollView { KeycapKeyboard(store: store) }.frame(maxHeight: 320)
             }
         case .indicator:
             SettingPage(icon: id.icon, title: "Recording indicator",
                         subtitle: "How the floating mic looks while you dictate.") {
                 ScrollView {
                     VStack(spacing: 12) {
-                        DotPreview(store: store).frame(width: 56, height: 56)
-                        Picker("Style", selection: $store.dotStyle) {
-                            ForEach(DotStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+                        // A mid-grey backdrop stands in for whatever is on screen, so
+                        // faint idle settings are still visible while adjusting them.
+                        HStack(spacing: 28) {
+                            VStack(spacing: 2) {
+                                DotPreview(store: store, recording: true).frame(width: 78, height: 78)
+                                Text("Recording").font(.caption2).foregroundStyle(.white.opacity(0.85))
+                            }
+                            VStack(spacing: 2) {
+                                DotPreview(store: store, recording: false).frame(width: 78, height: 78)
+                                Text("Idle").font(.caption2).foregroundStyle(.white.opacity(0.85))
+                            }
                         }
-                        Picker("Speed", selection: $store.dotSpeed) {
-                            ForEach(DotSpeed.allCases, id: \.self) { Text($0.title).tag($0) }
-                        }
-                        if store.dotStyle == .custom {
-                            HStack { Text("Hue"); Slider(value: $store.customHue, in: 0...1) }
+                        .padding(.horizontal, 26).padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(Color(white: 0.5)))
+                        SwatchPicker(store: store)
+                        SymbolPicker(store: store)
+                        ColorPicker("Your own color", selection: $store.customColor, supportsOpacity: false)
+                            .help("Picking a color switches the style to Custom.")
+                        HStack {
+                            Text(String(format: "Speed %.1f×", store.dotSpeed))
+                            Slider(value: $store.dotSpeed, in: DotSettings.speedRange)
                         }
                         HStack { Text("While recording \(Int(store.dotOpacity * 100))%"); Slider(value: $store.dotOpacity, in: 0.2...1) }
                         HStack { Text("When idle \(Int(store.idleOpacity * 100))%"); Slider(value: $store.idleOpacity, in: 0...1) }
@@ -535,7 +758,6 @@ struct SettingsView: View {
                             Toggle("Ripple", isOn: $store.motionRipple)
                             Toggle("Breathe", isOn: $store.motionBreathe)
                         }.toggleStyle(.checkbox).font(.caption)
-                        Toggle("Show microphone symbol", isOn: $store.showMicSymbol).font(.callout)
                     }
                 }.frame(maxHeight: 330)
             }
@@ -626,12 +848,34 @@ struct SettingsView: View {
         case .clipboard:
             SettingPage(icon: id.icon, title: "Clipboard cycling",
                         subtitle: "After you paste, hold ⌘ and tap V again to cycle back through earlier clipboard items.") {
-                Toggle("Enable clipboard cycling", isOn: $store.clipboardCycling).toggleStyle(.switch)
+                VStack(spacing: 12) {
+                    Toggle("Enable clipboard cycling", isOn: $store.clipboardCycling).toggleStyle(.switch)
+                    ClipboardHistoryList(store: store)
+                }
             }
         case .license:
             SettingPage(icon: id.icon, title: "License",
                         subtitle: "One payment of $4.20 unlocks every engine. No subscription.") {
                 LicensePage()
+            }
+        case .callMute:
+            SettingPage(icon: id.icon, title: "Mute on calls",
+                        subtitle: "Mutes you on a call while you dictate, so the people on it don't hear you, then unmutes you when you finish.") {
+                VStack(alignment: .leading, spacing: 12) {
+                    Toggle(isOn: $store.muteCalls) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Mute my call while I dictate")
+                            Text("Off means SimpleDictation never touches your call.")
+                                .font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }.toggleStyle(.switch)
+                    Text("It presses the call app's own mute button for you, and only unmutes a call it muted. If you were already muted, you stay muted. The first dictation in a call can take a second to find the button, so a word or two may get through.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Looks in: Slack, Zoom, Teams, Discord, FaceTime, Webex, WhatsApp, and Meet in the front tab of Chrome, Brave, Edge, Arc or Safari.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         case .media:
             SettingPage(icon: id.icon, title: "Pause media",
@@ -645,19 +889,140 @@ struct SettingsView: View {
                         }.pickerStyle(.segmented)
                         if store.pauseMethod == "pauseApps" {
                             VStack(alignment: .leading, spacing: 4) {
-                                ForEach(MediaController.commonApps, id: \.self) { app in
+                                ForEach(MediaController.commonApps + store.pausedApps.subtracting(MediaController.commonApps).sorted(), id: \.self) { app in
                                     Toggle(app, isOn: Binding(
                                         get: { store.pausedApps.contains(app) },
                                         set: { on in
                                             if on { store.pausedApps.insert(app) } else { store.pausedApps.remove(app) }
                                         }))
                                 }
+                                Button {
+                                    store.statusBar?.addPauseApp()
+                                    store.syncFromMenu()
+                                } label: { Label("Add app…", systemImage: "plus") }
+                                    .padding(.top, 4)
                             }.frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/// The clipboard items cycling steps through, newest first. Click one to put
+/// it back on the clipboard. Refreshes every second while the page is open.
+struct ClipboardHistoryList: View {
+    @ObservedObject var store: DictationSettingsStore
+    @State private var copied: String?
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let items = store.statusBar?.clipboardHistory ?? []
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("HISTORY").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Clear") { store.statusBar?.clearClipboardHistory(); copied = nil }
+                        .controlSize(.small).disabled(items.isEmpty)
+                }
+                if items.isEmpty {
+                    Text("Nothing yet. Copy something and it shows up here.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 4) {
+                            ForEach(Array(items.enumerated()), id: \.offset) { i, text in
+                                Button {
+                                    store.statusBar?.copyHistoryItem(text)
+                                    copied = text
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Text("\(i + 1)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                            .frame(width: 16, alignment: .trailing)
+                                        Text(text.components(separatedBy: .newlines).joined(separator: " "))
+                                            .font(.callout).lineLimit(1).truncationMode(.tail)
+                                        Spacer(minLength: 0)
+                                        if copied == text {
+                                            Text("Copied").font(.caption2).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    .padding(.horizontal, 8).padding(.vertical, 5)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.05)))
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .help(text)
+                            }
+                        }
+                    }.frame(maxHeight: 220)
+                }
+            }
+        }
+    }
+}
+
+/// The Characters page: one switch per character family plus a live example.
+struct CharacterRulesEditor: View {
+    @Binding var rules: CharacterRules
+
+    private static let sample = "Wait, really? Yes! It costs $5 (about 10%) \u{2014} see \u{201C}the note\u{201D}: it\u{2019}s done."
+
+    private var rows: [(String, String, WritableKeyPath<CharacterRules, Bool>)] {
+        [
+            ("Periods", ".", \.periods),
+            ("Commas", ",", \.commas),
+            ("Question marks", "?", \.questionMarks),
+            ("Exclamation marks", "!", \.exclamationMarks),
+            ("Colons and semicolons", ":  ;", \.colons),
+            ("Quotation marks", "\u{201C} \u{201D}", \.quotes),
+            ("Dashes and ellipses", "\u{2014}  \u{2026}", \.dashes),
+            ("Parentheses and brackets", "( )  [ ]", \.brackets),
+            ("Symbols", "$ % & @ # + = /", \.symbols),
+            ("Capital letters", "Aa", \.capitals),
+        ]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)],
+                      alignment: .leading, spacing: 7) {
+                ForEach(rows, id: \.0) { row in
+                    Toggle(isOn: binding(row.2)) {
+                        HStack(spacing: 6) {
+                            Text(row.0)
+                            Text(row.1).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        }
+                    }.toggleStyle(.checkbox)
+                }
+            }
+            Toggle("Period at the very end of what you said", isOn: binding(\.finalPeriod))
+                .toggleStyle(.checkbox)
+                .disabled(!rules.periods)
+                .help("Turn off for chat-style messages that don't end with a period.")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("EXAMPLE").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                Text(TextPolish.applyCharacters(Self.sample, rules: rules))
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
+            HStack {
+                Text("Numbers, apostrophes inside words (don\u{2019}t) and hyphenated words are always kept.")
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("Reset") { rules = CharacterRules() }.disabled(rules == CharacterRules())
+            }
+        }
+    }
+
+    private func binding(_ path: WritableKeyPath<CharacterRules, Bool>) -> Binding<Bool> {
+        Binding(get: { rules[keyPath: path] }, set: { rules[keyPath: path] = $0 })
     }
 }
 
