@@ -75,7 +75,7 @@ xcrun notarytool store-credentials SD-notary \
 ```bash
 ./notarize-dmg.sh SD-notary
 xcrun stapler validate SimpleDictation-1.4.0.dmg
-spctl -a -vvv -t install SimpleDictation-1.4.0.dmg
+spctl -a -vv -t open --context context:primary-signature SimpleDictation-1.4.0.dmg
 ```
 
 `./build-dmg.sh` builds an ad-hoc DMG. It does not notarize. Do not upload that file as the paid release.
