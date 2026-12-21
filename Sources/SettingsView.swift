@@ -627,7 +627,7 @@ struct SettingsView: View {
             }
         case .license:
             SettingPage(icon: id.icon, title: "License",
-                        subtitle: "One payment of $4.20 unlocks every engine. No subscription.") {
+                        subtitle: "One payment of $4.20 unlocks every engine. No subscription. Polar emails the key after checkout.") {
                 LicensePage()
             }
         case .media:

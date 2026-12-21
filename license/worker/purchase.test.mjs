@@ -331,9 +331,11 @@ test('verifyStripeSignature rejects a stale timestamp', async () => {
   assert.equal(await verifyStripeSignature(raw, await sign(raw), SECRET), true);
 });
 
-test('the thank-you page reads the session_id Stripe actually appends', () => {
+test('the thank-you page sends buyers to Polar for the license key', () => {
   const here = dirname(fileURLToPath(import.meta.url));
   const html = readFileSync(join(here, '../../site/thanks.html'), 'utf8');
-  assert.match(html, /params\.get\("session_id"\)/);
-  assert.match(html, /\/v1\/order\?session=/);
+  assert.match(html, /Customer Portal/);
+  assert.match(html, /sandbox\.polar\.sh/);
+  assert.doesNotMatch(html, /\/v1\/order\?session=/);
+  assert.doesNotMatch(html, /session_id/);
 });

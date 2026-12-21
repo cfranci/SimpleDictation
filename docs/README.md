@@ -2,7 +2,7 @@
 
 Index of the planning and operations docs. These were produced during the v2 commercialization pass.
 
-**Launch procedure:** [GO_LIVE.md](GO_LIVE.md). Payments are the Stripe Payment Link, fulfilled by the license Worker. Lemon Squeezy is not used. Sparkle is not in the app. The DMG is not notarized yet. Price is $4.20 once, the trial is 14 days, and v1.3.0 users are grandfathered.
+**Launch procedure:** [GO_LIVE.md](GO_LIVE.md). Payments are Polar.sh Checkout. This branch stays on Polar **sandbox** until CF reviews and approves live cutover. Sparkle is not in the app. The DMG is not notarized yet. Price is $4.20 once, the trial is 14 days, and v1.3.0 users are grandfathered.
 
 ## Launch and strategy
 - [GO_LIVE.md](GO_LIVE.md) - the ordered checklist to take real payments. Start here.
@@ -12,8 +12,8 @@ Index of the planning and operations docs. These were produced during the v2 com
 - [SYNTHESIS.md](SYNTHESIS.md) - cross-section reconciliation and open questions from the armada pass.
 
 ## Payments and licensing
-- [LICENSE-SYSTEM.md](LICENSE-SYSTEM.md) - the shipped key system: deploy and operate runbook (D1 + Worker + admin page).
-- [LICENSING-PAYMENTS.md](LICENSING-PAYMENTS.md) - July design notes. The shipped provider is Stripe, not Lemon Squeezy. Sparkle was not added.
+- [LICENSE-SYSTEM.md](LICENSE-SYSTEM.md) - Polar license keys, sandbox constants, app activate/validate/deactivate, and the temporary SD42 Worker fallback.
+- [LICENSING-PAYMENTS.md](LICENSING-PAYMENTS.md) - Polar merchant-of-record checkout, Customer Portal keys, and offline grace.
 
 ## Marketing ops
 - [REDDIT-LAUNCH.md](REDDIT-LAUNCH.md) - the 100-key giveaway playbook: distribution, post copy, reply templates.

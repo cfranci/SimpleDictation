@@ -6,6 +6,7 @@ struct LicensePage: View {
     @ObservedObject private var license = LicenseManager.shared
     @State private var code = ""
     @State private var busy = false
+    @State private var deactivating = false
     @State private var message: String?
 
     var body: some View {
@@ -19,7 +20,7 @@ struct LicensePage: View {
 
             if !license.isLicensed {
                 HStack {
-                    TextField("SD42-XXXX-XXXX-XXXX", text: $code)
+                    TextField("SD-<UUID>", text: $code)
                         .textFieldStyle(.roundedBorder)
                         .font(.system(.body, design: .monospaced))
                         .onSubmit(activate)
@@ -31,12 +32,26 @@ struct LicensePage: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Button("Buy a license for $4.20") { NSWorkspace.shared.open(LicenseManager.buyURL) }
-                Text("Activating contacts the license server once. After that the app checks your license on this Mac and never goes online for it again.")
+                Button("Find my license key") { NSWorkspace.shared.open(LicenseManager.customerPortalURL) }
+                Text("After you buy, Polar emails the key and shows it in the Customer Portal. Activating contacts Polar once for this Mac. The app then rechecks the license online and keeps working offline for \(LicenseManager.offlineGraceDays) days if Polar cannot be reached. Existing SD42- keys still activate during the transition.")
+                    .font(.caption2).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if license.canDeactivate {
+                if let message {
+                    Text(message).font(.caption).foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Button(deactivating ? "Deactivating…" : "Deactivate this Mac", action: deactivate)
+                    .disabled(deactivating)
+                Text("Deactivating frees this Mac so the same key can be used on another machine. You can activate again later with the same key.")
                     .font(.caption2).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: 440, alignment: .leading)
+        .onAppear {
+            Task { await LicenseManager.shared.revalidatePolarIfNeeded() }
+        }
     }
 
     private var title: String {
@@ -88,6 +103,19 @@ struct LicensePage: View {
             await MainActor.run {
                 busy = false
                 if case .failure(let error) = result { message = error.localizedDescription } else { code = "" }
+            }
+        }
+    }
+
+    private func deactivate() {
+        guard !deactivating else { return }
+        deactivating = true
+        message = nil
+        Task {
+            let result = await LicenseManager.shared.deactivate()
+            await MainActor.run {
+                deactivating = false
+                if case .failure(let error) = result { message = error.localizedDescription }
             }
         }
     }
