@@ -69,15 +69,15 @@ Deactivate this Mac is available for paid licenses. Grandfathered users have no 
 
 Polar validation needs the network. Dictation does not. After a successful check, the app caches that result. If Polar cannot be reached, a previously valid license keeps working for 14 days. After that window, the app falls back to trial/expired rules until Polar can be reached again. A definitive Polar rejection (unknown, revoked, disabled, expired, activation mismatch) drops the Polar cache immediately.
 
-## Placeholders that must be filled
+## Sandbox values on this branch
 
-Sandbox testing cannot succeed until these are real values:
+- `polarOrganizationID`: `99d37b13-01b8-4b24-95a9-6d5d88f1dd5a`
+- `polarCheckoutURLString`: `https://sandbox-api.polar.sh/v1/checkout-links/polar_cl_RPiMrBmheBekwI0sqR0bf7sTVHyjk95yAkF1r0E7m8d/redirect`
+- `polarOrganizationSlug`: `simpledictation`
+- Customer Portal: `https://sandbox.polar.sh/simpledictation/portal`
+- `polarBenefitID`: `1799465c-2521-445c-8ea3-f14ef9e6d8b2`
 
-- `polarOrganizationID` in `Sources/LicenseManager.swift`
-- `polarCheckoutURLString` in `Sources/LicenseManager.swift` and the Buy link in `site/buy.html`
-- `polarOrganizationSlug` for Customer Portal links in the app and on `site/buy.html` / `site/thanks.html`
-
-Optional: `polarBenefitID`.
+Production organization id, checkout URL, slug, and benefit id are unset until CF approves live cutover.
 
 Setup steps and the production cutover checklist are in [GO_LIVE.md](GO_LIVE.md). Endpoint details are in [LICENSE-SYSTEM.md](LICENSE-SYSTEM.md).
 

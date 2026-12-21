@@ -55,33 +55,29 @@ enum PolarEnvironment: String {
 final class LicenseManager: ObservableObject {
     static let shared = LicenseManager()
 
-    // MARK: Polar config — drop sandbox values in here before testing.
+    // MARK: Polar config
     //
-    // Safe to commit: organization_id, checkout URL, org slug, and optional benefit_id
+    // Safe to commit: organization_id, checkout URL, org slug, and benefit_id
     // are public identifiers. NEVER put a Polar access token in this app.
     //
-    // Required before sandbox testing:
-    //   polarOrganizationID          Settings → Identifiers on sandbox.polar.sh
-    //   polarCheckoutURLString       Checkout Link URL from the sandbox dashboard
-    // Recommended:
-    //   polarOrganizationSlug        used to build the Customer Portal URL
-    //   polarBenefitID               scopes validation to the SimpleDictation benefit
+    // SANDBOX values are wired below. Production cutover is a later, reviewed change:
+    // flip polarEnvironment to .production and replace these four constants with the
+    // production organization id, checkout URL, slug, and benefit id.
 
     /// Default is sandbox for this PR. Production cutover is a later, reviewed change.
     static let polarEnvironment: PolarEnvironment = .sandbox
 
-    /// Sandbox organization UUID. Placeholder until the sandbox org exists.
-    static let polarOrganizationID = "REPLACE_WITH_SANDBOX_ORGANIZATION_ID"
+    /// Sandbox organization UUID (Settings → Identifiers on sandbox.polar.sh).
+    static let polarOrganizationID = "99d37b13-01b8-4b24-95a9-6d5d88f1dd5a"
 
-    /// Sandbox Checkout Link. Placeholder until the $4.20 product link is created.
-    /// Polar Checkout Links look like https://buy.polar.sh/polar_cl_...
-    static let polarCheckoutURLString = "https://buy.polar.sh/REPLACE_WITH_SANDBOX_CHECKOUT_LINK"
+    /// Sandbox Checkout Link redirect for the $4.20 SimpleDictation product.
+    static let polarCheckoutURLString = "https://sandbox-api.polar.sh/v1/checkout-links/polar_cl_RPiMrBmheBekwI0sqR0bf7sTVHyjk95yAkF1r0E7m8d/redirect"
 
-    /// Sandbox organization slug, used only to open the Customer Portal.
-    static let polarOrganizationSlug = "REPLACE_WITH_SANDBOX_ORG_SLUG"
+    /// Sandbox organization slug. Customer Portal: https://sandbox.polar.sh/simpledictation/portal
+    static let polarOrganizationSlug = "simpledictation"
 
-    /// Optional. Leave empty to skip benefit scoping. Paste the License Keys benefit id when known.
-    static let polarBenefitID = ""
+    /// Sandbox License Keys benefit id. Scopes validation to SimpleDictation.
+    static let polarBenefitID = "1799465c-2521-445c-8ea3-f14ef9e6d8b2"
 
     /// Polar API version pinned for this client. Sandbox requests send Polar-Version: 2026-10.
     static let polarAPIVersion = "2026-10"

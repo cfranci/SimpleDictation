@@ -18,18 +18,20 @@ This branch is **sandbox-only**. Do not point checkout, the app, or the public s
 
 The Cloudflare Worker, D1 database, `SD1-` tokens, and `SD42-` codes remain in the repo as a **temporary transition fallback**. New sales go through Polar.
 
-## Constants to fill before sandbox testing
+## Sandbox constants on this branch
 
-These live in `Sources/LicenseManager.swift`. The same checkout URL and portal slug also appear in `site/buy.html` and `site/thanks.html`.
+These live in `Sources/LicenseManager.swift`. The same checkout URL and portal slug also appear in `site/buy.html` and `site/thanks.html`. Production values are **not** set here.
 
-| Constant | Where to copy it from | Placeholder in this PR |
-| --- | --- | --- |
-| `polarOrganizationID` | Polar sandbox dashboard, Settings, Identifiers | `REPLACE_WITH_SANDBOX_ORGANIZATION_ID` |
-| `polarCheckoutURLString` | Polar sandbox Checkout Link URL | `https://buy.polar.sh/REPLACE_WITH_SANDBOX_CHECKOUT_LINK` |
-| `polarOrganizationSlug` | Sandbox organization slug, used for the Customer Portal URL | `REPLACE_WITH_SANDBOX_ORG_SLUG` |
-| `polarBenefitID` | Optional. License Keys benefit id, so a key for another product cannot unlock this app | empty |
+| Constant | Sandbox value |
+| --- | --- |
+| `polarOrganizationID` | `99d37b13-01b8-4b24-95a9-6d5d88f1dd5a` |
+| `polarCheckoutURLString` | `https://sandbox-api.polar.sh/v1/checkout-links/polar_cl_RPiMrBmheBekwI0sqR0bf7sTVHyjk95yAkF1r0E7m8d/redirect` |
+| `polarOrganizationSlug` | `simpledictation` |
+| Customer Portal | `https://sandbox.polar.sh/simpledictation/portal` |
+| `polarBenefitID` | `1799465c-2521-445c-8ea3-f14ef9e6d8b2` |
+| Product | SimpleDictation, $4.20 one-time, `38d768e2-f18c-4be7-996c-0cccc264aa3e` |
 
-`polarEnvironment` is `.sandbox` in this PR. Leave it there until live cutover.
+`polarEnvironment` is `.sandbox` in this PR. Leave it there until live cutover. Production organization id, checkout URL, slug, and benefit id stay unset until CF approves that cutover.
 
 Never commit a Polar access token, webhook secret, or organization access token. The desktop app does not need one.
 
@@ -37,24 +39,20 @@ Never commit a Polar access token, webhook secret, or organization access token.
 
 Use [sandbox.polar.sh](https://sandbox.polar.sh). Sandbox accounts, products, and tokens are separate from production. Nothing in sandbox moves real money.
 
-1. Create a sandbox organization.
-2. Create a one-time product at **$4.20 USD**. Require the customer email.
-3. Create a License Keys benefit:
-   - Prefix: `SD` so keys look like `SD-<UUID>`
-   - Limit Activations: **2**
-   - Enable customer deactivation in the portal
-   - No expiry
-4. Attach the benefit to the product.
-5. Create a Checkout Link for that product. Set Success URL to `https://cfranci.github.io/SimpleDictation/thanks.html` once the site is published, or leave Polar's confirmation page during early sandbox tests.
-6. Copy the organization id, organization slug, checkout URL, and benefit id into the constants above and into the site pages.
-7. Pay with Stripe test card `4242 4242 4242 4242`, any future expiry, any CVC.
+The sandbox catalog for this branch is already created:
+
+1. Organization slug `simpledictation`, id `99d37b13-01b8-4b24-95a9-6d5d88f1dd5a`.
+2. One-time product **SimpleDictation** at **$4.20 USD**, id `38d768e2-f18c-4be7-996c-0cccc264aa3e`.
+3. License Keys benefit `1799465c-2521-445c-8ea3-f14ef9e6d8b2`: prefix `SD`, no expiry, 2 activations, customer self-deactivate enabled.
+4. Checkout Link success URL: `https://cfranci.github.io/SimpleDictation/thanks.html`.
+5. Pay with Stripe test card `4242 4242 4242 4242`, any future expiry, any CVC.
 
 Sandbox customer emails, including the license key, are delivered only to members of the sandbox organization. Add the tester address under Settings, Members, or use a `you+test@` alias of a member.
 
 ## App activation flow
 
 1. Buyer opens Polar Checkout from `site/buy.html` or the in-app Buy button.
-2. Polar emails the key and lists it in the Customer Portal (`https://sandbox.polar.sh/<org-slug>/portal` in sandbox).
+2. Polar emails the key and lists it in the Customer Portal (`https://sandbox.polar.sh/simpledictation/portal` in sandbox).
 3. User pastes the key. Placeholder in the app is `SD-<UUID>`.
 4. The app activates the Mac, stores `activation_id` plus `IOPlatformUUID`, then validates.
 5. Later launches revalidate. If Polar is unreachable, the cached check stays valid for 14 days.

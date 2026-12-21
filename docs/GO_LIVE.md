@@ -16,36 +16,32 @@ The binary version in `project.yml` is **1.4.0**. `notarize-dmg.sh` writes `Simp
 
 The app defaults to `https://sandbox-api.polar.sh` and sends `Polar-Version: 2026-10`. Production would use `https://api.polar.sh`. Leave `polarEnvironment` on `.sandbox` until CF approves live cutover.
 
-## Constants that must be filled before sandbox testing
+## Sandbox constants on this branch
 
-| Constant | File | Placeholder |
-| --- | --- | --- |
-| `polarOrganizationID` | `Sources/LicenseManager.swift` | `REPLACE_WITH_SANDBOX_ORGANIZATION_ID` |
-| `polarCheckoutURLString` | `Sources/LicenseManager.swift` | `https://buy.polar.sh/REPLACE_WITH_SANDBOX_CHECKOUT_LINK` |
-| Buy button href | `site/buy.html` | same checkout URL placeholder |
-| `polarOrganizationSlug` | `Sources/LicenseManager.swift`, `site/buy.html`, `site/thanks.html` | `REPLACE_WITH_SANDBOX_ORG_SLUG` |
-| `polarBenefitID` | `Sources/LicenseManager.swift` | optional, empty until known |
+| Constant | Sandbox value |
+| --- | --- |
+| `polarOrganizationID` | `99d37b13-01b8-4b24-95a9-6d5d88f1dd5a` |
+| `polarCheckoutURLString` / Buy button | `https://sandbox-api.polar.sh/v1/checkout-links/polar_cl_RPiMrBmheBekwI0sqR0bf7sTVHyjk95yAkF1r0E7m8d/redirect` |
+| `polarOrganizationSlug` | `simpledictation` |
+| Customer Portal | `https://sandbox.polar.sh/simpledictation/portal` |
+| `polarBenefitID` | `1799465c-2521-445c-8ea3-f14ef9e6d8b2` |
+| Product | SimpleDictation, $4.20 one-time, `38d768e2-f18c-4be7-996c-0cccc264aa3e` |
+| Checkout success URL | `https://cfranci.github.io/SimpleDictation/thanks.html` |
 
-Until those sandbox values are pasted in, checkout links and Polar API calls will not work.
+Production Polar values are not on this branch. They belong only in the later cutover.
 
 ## Sandbox testing flow
 
-Do this on Polar sandbox before any production org exists for SimpleDictation.
+The sandbox organization, $4.20 product, License Keys benefit (prefix `SD`, 2 activations, customer self-deactivate), and Checkout Link are already created. Test against those sandbox values.
 
-1. Sign in at [sandbox.polar.sh](https://sandbox.polar.sh) and create a sandbox organization.
-2. Copy the organization id from Settings, Identifiers, and the organization slug.
-3. Create a one-time **$4.20 USD** product. Require email.
-4. Create a License Keys benefit with prefix `SD`, activation limit **2**, customer deactivation enabled, no expiry. Attach it to the product.
-5. Create a Checkout Link. Copy its URL. Optionally set Success URL to `thanks.html`.
-6. Paste organization id, slug, checkout URL, and benefit id into the constants above.
-7. Build the Mac app from this branch. Confirm Settings, License shows placeholder `SD-<UUID>`.
-8. Open the Checkout Link. Pay with `4242 4242 4242 4242`, any future expiry, any CVC.
-9. Get the key from the Customer Portal. Sandbox email only arrives for sandbox organization members.
-10. Activate in the app. Confirm premium engines stay unlocked after quit and relaunch.
-11. Turn Wi-Fi off and relaunch. The cached Polar license should still unlock the app.
-12. Deactivate this Mac from Settings, License. Confirm the Polar activation disappears and the key can be activated again.
-13. On a Mac that already has a stored `SD1-` token or a grandfather preference, confirm it stays licensed with no Polar key.
-14. Redeem a leftover `SD42-` code and confirm the Worker fallback still activates.
+1. Build the Mac app from this branch. Confirm Settings, License shows placeholder `SD-<UUID>`.
+2. Open the sandbox Checkout Link. Pay with `4242 4242 4242 4242`, any future expiry, any CVC.
+3. Get the key from `https://sandbox.polar.sh/simpledictation/portal`. Sandbox email only arrives for sandbox organization members.
+4. Activate in the app. Confirm premium engines stay unlocked after quit and relaunch.
+5. Turn Wi-Fi off and relaunch. The cached Polar license should still unlock the app.
+6. Deactivate this Mac from Settings, License. Confirm the Polar activation disappears and the key can be activated again.
+7. On a Mac that already has a stored `SD1-` token or a grandfather preference, confirm it stays licensed with no Polar key.
+8. Redeem a leftover `SD42-` code and confirm the Worker fallback still activates.
 
 Keep the existing Cloudflare Worker running during this test. Existing `SD42-` buyers and Reddit keys still depend on it.
 
@@ -53,11 +49,11 @@ Keep the existing Cloudflare Worker running during this test. Existing `SD42-` b
 
 Run this only after CF reviews the sandbox PR and explicitly approves live cutover.
 
-1. Create the **production** Polar organization, $4.20 product, License Keys benefit (prefix `SD`, 2 activations), and Checkout Link. Production values are not the sandbox values.
+1. Create the **production** Polar organization, $4.20 product, License Keys benefit (prefix `SD`, 2 activations), and Checkout Link. Production values are not the sandbox values listed above.
 2. Set `polarEnvironment` to `.production` in `Sources/LicenseManager.swift`.
-3. Replace `polarOrganizationID`, `polarCheckoutURLString`, `polarOrganizationSlug`, and `polarBenefitID` with the production values.
-4. Replace the checkout URL and Customer Portal slug in `site/buy.html` and `site/thanks.html`.
-5. Point the Checkout Link success URL at `https://cfranci.github.io/SimpleDictation/thanks.html`.
+3. Replace the sandbox `polarOrganizationID`, `polarCheckoutURLString`, `polarOrganizationSlug`, and `polarBenefitID` with the production values.
+4. Replace the sandbox checkout URL and Customer Portal URL in `site/buy.html` and `site/thanks.html` with the production URLs (`https://polar.sh/<production-slug>/portal`).
+5. Point the production Checkout Link success URL at `https://cfranci.github.io/SimpleDictation/thanks.html`.
 6. Rebuild, notarize, and publish the DMG. Do not ship a sandbox-pointing binary as the paid release.
 7. Publish the site only after the production checkout URL is in `buy.html`.
 8. Smoke-test a real $4.20 purchase, email/portal key delivery, activation, offline relaunch, and deactivation.
@@ -97,7 +93,7 @@ GitHub Pages must use GitHub Actions as the source. The Deploy site workflow upl
 - `https://cfranci.github.io/SimpleDictation/buy.html`
 - `https://cfranci.github.io/SimpleDictation/thanks.html`
 
-Do not publish a buy page that still points at a `REPLACE_WITH_SANDBOX_CHECKOUT_LINK` placeholder.
+Do not publish a buy page that still points at the sandbox Checkout Link after production cutover. Until CF approves live cutover, the buy page stays on the sandbox Checkout Link.
 
 ## Clean-Mac smoke test after production cutover
 
