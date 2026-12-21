@@ -8,7 +8,7 @@ Requires macOS 14.0 or later.
 
 **[v1.3.0](https://github.com/cfranci/SimpleDictation/releases/tag/v1.3.0)** is the last fully free release ([DMG](https://github.com/cfranci/SimpleDictation/releases/download/v1.3.0/SimpleDictation-1.3.0.dmg)). It is not a trial and it is not notarized, so macOS warns the first time you open it. It stays available.
 
-**1.4.0** is the maintained build. Every engine works for 14 days, then Apple Speech stays free and $4.20 once (Stripe) unlocks Whisper, Moonshine, and Whistle on two Macs. A Mac that already used v1.3.0 stays unlocked. The notarized 1.4.0 DMG is not published yet. Until [docs/GO_LIVE.md](docs/GO_LIVE.md) is done, build from source or keep using v1.3.0. Updates are new DMG downloads. There is no in-app auto-updater.
+**1.4.0** is the maintained build. Every engine works for 14 days, then Apple Speech stays free and $4.20 once (Polar) unlocks Whisper, Moonshine, and Whistle on two Macs. A Mac that already used v1.3.0 stays unlocked. The notarized 1.4.0 DMG is not published yet. Until [docs/GO_LIVE.md](docs/GO_LIVE.md) is done, build from source or keep using v1.3.0. Updates are new DMG downloads. There is no in-app auto-updater. This branch talks to Polar sandbox until live cutover is approved.
 
 ## How It Works
 
@@ -123,11 +123,12 @@ git pull
 ```
 Sources/            The macOS app (Swift/AppKit). LicenseManager + Base32 live here too.
 site/               Marketing site (index.html, buy.html) + assets/. Deploys to GitHub Pages.
-license/            The license-key backend, one subsystem:
+license/            Legacy SD42 Worker kept as a transition fallback:
   worker/           Cloudflare Worker + D1 schema + wrangler config (deploys to API KING).
   admin/            keys.html, the admin console to view/manage the key database.
   scripts/          gen-keys.mjs, the Ed25519 keygen + batch generator.
   keys/  dist/       Generated key material and batches. GITIGNORED, never committed.
+Polar.sh is the paid checkout and license-key provider. See docs/LICENSE-SYSTEM.md.
 docs/               Planning + ops docs. docs/GO_LIVE.md is the launch checklist. See docs/README.md for the index.
 build.sh            Build + launch the app locally.
 build-dmg.sh        Assemble the distributable DMG.
