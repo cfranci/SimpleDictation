@@ -13,7 +13,12 @@ final class InjectionTester {
     private var textView: NSTextView?
 
     private let phrase = "the quick brown fox"
-    private let resultsPath = "/tmp/inject-test-results.txt"
+    // Per-user, owner-only (Log.directory is 0700), never the shared /tmp.
+    private var resultsPath: String {
+        try? FileManager.default.createDirectory(at: Log.directory, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        return Log.directory.appendingPathComponent("inject-test-results.txt").path
+    }
 
     func run() {
         let frame = NSRect(x: 0, y: 0, width: 520, height: 320)

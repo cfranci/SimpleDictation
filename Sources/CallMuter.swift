@@ -311,7 +311,7 @@ final class CallMuter {
             for case let text as String in [attrs[2], attrs[1]] {
                 let lower = text.lowercased()
                 if logAll, lower.contains("mute") || lower.contains("mic") || lower.contains("huddle") {
-                    log("  candidate [\(role)] \"\(text.prefix(70))\" -> \(Self.classify(text).map { "\($0)" } ?? "ignored")")
+                    log("  candidate [\(role)] \"\(Log.redacted(String(text.prefix(70))))\" -> \(Self.classify(text).map { "\($0)" } ?? "ignored")")
                 }
                 guard let state = Self.classify(text) else { continue }
                 if wanting == nil || state == wanting {

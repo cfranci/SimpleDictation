@@ -199,7 +199,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         statusBarController?.onStopRecording = { [weak self] in
             guard let self = self, let sm = self.speechManager, let sbc = self.statusBarController else { return }
-            self.statusBarController?.debugLog("onStopRecording: text='\(sm.recognizedText)'")
+            self.statusBarController?.debugLog("onStopRecording: text='\(Log.redacted(sm.recognizedText))'")
             self.lastKeyRelease = Date()
             // Just stop recording — let the recognition callback handle paste
             // via onTextRecognized, same code path as the working hotkey flow
