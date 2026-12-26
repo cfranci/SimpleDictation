@@ -47,17 +47,7 @@ echo "==> Verifying signature..."
 codesign --verify --deep --strict --verbose=2 "$APPPATH"
 codesign -dv --verbose=4 "$APPPATH" 2>&1 | grep -iE "Authority=|TeamIdentifier|flags" | head -4
 
-# --- notarize (zip -> submit -> wait) ---
-echo "==> Submitting to Apple notary service (profile: $PROFILE)..."
-rm -f /tmp/${APP}-notary.zip
-ditto -c -k --keepParent "$APPPATH" /tmp/${APP}-notary.zip
-xcrun notarytool submit /tmp/${APP}-notary.zip --keychain-profile "$PROFILE" --wait
-
-# --- staple the ticket onto the app ---
-echo "==> Stapling..."
-xcrun stapler staple "$APPPATH"
-
-# --- build + staple the DMG ---
+# --- build the DMG from the signed app ---
 echo "==> Building DMG..."
 DMG="${APP}-${VERSION}.dmg"
 rm -rf /tmp/${APP}-dmg && mkdir -p /tmp/${APP}-dmg
@@ -66,9 +56,24 @@ ln -s /Applications /tmp/${APP}-dmg/Applications
 rm -f "$DMG"
 hdiutil create -volname "$APP" -srcfolder /tmp/${APP}-dmg -ov -format UDZO "$DMG"
 rm -rf /tmp/${APP}-dmg
+
+# --- sign the DMG itself (the .app inside is already signed) ---
+echo "==> Signing DMG..."
+codesign --force --timestamp -s "$DEVID" "$DMG"
+codesign --verify --verbose=2 "$DMG"
+
+# --- notarize the DMG; Apple also notarizes the .app inside it ---
+echo "==> Submitting DMG to Apple notary service (profile: $PROFILE)..."
+xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait
+
+# --- staple the ticket onto the DMG, and onto the app for local installs ---
+echo "==> Stapling..."
 xcrun stapler staple "$DMG"
+xcrun stapler validate "$DMG"
+xcrun stapler staple "$APPPATH"
 
 echo ""
 echo "==> DONE. Notarized + stapled: $DMG ($(du -h "$DMG" | cut -f1))"
 echo "==> Gatekeeper check:"
-spctl -a -vvv -t install "$DMG" 2>&1 | head -2 || true
+spctl -a -vv -t open --context context:primary-signature "$DMG"
+spctl -a -vv "$APPPATH"
