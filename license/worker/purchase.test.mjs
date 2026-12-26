@@ -296,6 +296,7 @@ test('async_payment_succeeded fulfils a delayed payment, and unpaid completed do
   assert.equal(emails[0].to[0], BUYER);
 });
 
+// REQ-011#3b88
 test('bad signature, another product, and test mode do not mint a key', async () => {
   installResend(200);
   const db = new FakeD1();

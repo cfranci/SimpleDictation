@@ -53,3 +53,24 @@ targets:
         OTHER_LDFLAGS: ["$(inherited)", "-lneedle", "-lc++"]
     entitlements:
       path: SimpleDictation.entitlements
+
+  # Hermetic logic tests (cf-flow REQ-### traced). No host app: the pure-logic
+  # sources are compiled straight into the bundle, so tests never start the
+  # event tap, touch TCC permissions, or load an engine.
+  #   xcodebuild test -project SimpleDictation.xcodeproj -scheme SimpleDictationTests -destination 'platform=macOS'
+  SimpleDictationTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tests/SimpleDictationTests
+      - Sources/LicenseRules.swift
+      - Sources/TranscriptRules.swift
+      - Sources/Base32.swift
+      - Sources/TriggerWatcher.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.simpledictation.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.9"
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+        CODE_SIGN_IDENTITY: "-"
