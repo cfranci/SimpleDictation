@@ -7,7 +7,7 @@
 // same U-rejection, same dash/space stripping. If these drift, tokens silently
 // fail to verify (isValidSignature returns false with no obvious cause).
 //
-// Used by LicenseManager.verify(): the token is SD1-<base32(payload)>.<base32(sig)>;
+// Used by the license-token verifier: the token is SD1-<base32(payload)>.<base32(sig)>;
 // we decode BOTH segments to their exact raw bytes and verify the Ed25519
 // signature over those exact payload bytes (never re-encode the JSON).
 

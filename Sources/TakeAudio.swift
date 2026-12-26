@@ -9,7 +9,7 @@ import Foundation
 /// endings sit only about 10 dB over a noisy room, and an energy threshold
 /// tried as a trimmer cut eight real words off the end of a real take. Where
 /// the speech ends is decided from the engine's own word timings
-/// (TakeFinisher); this type only confirms that what gets dropped was silent.
+/// (the take finisher); this type only confirms that what gets dropped was silent.
 struct TakeAudio {
     static let sampleRate = 16000
     private static let frameLength = 320          // 20 ms

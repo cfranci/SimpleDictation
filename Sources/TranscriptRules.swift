@@ -1,6 +1,6 @@
 import Foundation
 
-/// Word-level rules applied to an engine's transcript. Pure, so
+/// Per-word rules applied to an engine's transcript. Pure, so
 /// tools/takes/evaluate.sh can run them outside the app.
 enum TranscriptRules {
     /// Phrases the Whisper-family engines produce for audio with no speech in it.
@@ -24,7 +24,7 @@ enum TranscriptRules {
 
     /// For engines that do not report word timings: drop one silence phrase
     /// standing alone as the last sentence, but only when the audio itself
-    /// ended in silence. Engines with timings go through TakeFinisher instead.
+    /// ended in silence. Engines with timings go through the take finisher instead.
     ///
     /// The rule this replaces ran on every transcript with no look at the
     /// audio, and it also took the bare word "you". It ate real endings:
