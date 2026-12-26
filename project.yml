@@ -53,6 +53,16 @@ targets:
         OTHER_LDFLAGS: ["$(inherited)", "-lneedle", "-lc++"]
     entitlements:
       path: SimpleDictation.entitlements
+    # REQ-012: non-Release builds get a labeled DEV (or TEST via SD_BUILD_ENV=TEST)
+    # border frame on the app icon; Release keeps the unframed production icon.
+    postBuildScripts:
+      - name: Apply DEV/TEST icon frame (non-Release)
+        script: '"$SRCROOT/tools/apply-env-icon.sh"'
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(SRCROOT)/tools/apply-env-icon.sh
+          - $(SRCROOT)/design/env-icons/AppIcon-DEV.icns
+          - $(SRCROOT)/design/env-icons/AppIcon-TEST.icns
 
   # Hermetic logic tests (cf-flow REQ-### traced). No host app: the pure-logic
   # sources are compiled straight into the bundle, so tests never start the

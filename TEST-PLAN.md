@@ -14,7 +14,7 @@ Run: `xcodebuild test -project SimpleDictation.xcodeproj -scheme SimpleDictation
 - REQ-009#0c71 | UC-1 | script | `RepoInvariantTests::logHygieneScriptPasses` (runs `tools/check-log-hygiene.sh`) | fails if a `/tmp` path or unredacted transcript log is added
 - REQ-010#973e | release | static check of script | `RepoInvariantTests::notarizeScriptGatesOnRuntimeFlag` | fails if the exact flag gate is removed or moved after `notarytool submit`
 - REQ-011#3b88 | UC-3 | worker integration | `license/worker/purchase.test.mjs` "bad signature, another product, and test mode do not mint a key" | existing test, token comment added
-- REQ-012 | build | NOT YET COVERED | DEV/TEST icon frame not implemented; planned for round 2
+- REQ-012#0370 | build | unit (real icns + build-phase script on temp bundles) | `IconFrameTests::framedIconsDifferFromProduction`, `::borderPixelsAreVisible`, `::nonReleaseBuildsAreFramed`, `::releaseStaysUnframed`, `::rejectsUnknownEnvironmentName` | fails before: no framed icons or phase existed; Release unchanged is asserted byte-for-byte
 - REQ-013#a049 | release | static check | `RepoInvariantTests::deploymentTargetIsMacOS14` | fails if the target is raised
 - REQ-014#0c67 | release | file hash | `RepoInvariantTests::noticeMatchesVendoredLibrary` | fails if `libneedle.a` changes without updating NOTICE
 
@@ -26,7 +26,7 @@ Run the suites in batches of 5 tests. If any batch of 5 has a failure, stop and 
 
 ## Checks
 
-- [ ] `flow check` trace clean: no ORPHAN, STALE, SUPERSEDED. UNCOVERED: REQ-012 (warn on MVP)
+- [ ] `flow check` trace clean: no ORPHAN, STALE, SUPERSEDED. UNCOVERED: none
 - [x] Stale or removed requirements: none this round
 - [ ] Bug: n/a
 - [ ] Manual (permissions/hardware): mic, Accessibility and Input Monitoring grants; real dictation into a focused app; hold-key latency feel; run on a real macOS 14 machine (#13)
