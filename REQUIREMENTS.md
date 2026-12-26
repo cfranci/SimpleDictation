@@ -2,8 +2,8 @@
 
 Onboarded to cf-flow 2026-12-26 (Step 0 = Yes: existing MVP, **refactor and onboard** path). Requirements below were harvested from shipped behavior, the open GitHub issues (#6, #10, #12, #13, #15, #16, #17, #20) and `docs/`; nothing here is a new product decision.
 
-- **Question 1 — MVP?** UNCONFIRMED (Needs CF). Treated as MVP / prototype rules until CF answers: the repo is not named `-mvp`, but it ships to paying users at $4.20.
-- **Tier:** MVP / prototype (assumed, Needs CF)
+- **Question 1 — MVP?** yes (confirmed by CF). An MVP-style formalization build, not Enterprise. The repo keeps its name (no `-mvp` rename) and ships to paying users at $4.20.
+- **Tier:** MVP (confirmed by CF)
 - **Project type:** Mac app (plus a Cloudflare Worker for licensing and a static marketing site)
 - **Branch rule:** repo uses `dev` and `main`; there is no `testing` branch. CF chooses `dev` or `main` after local testing. No push or merge without CF.
 - **Goal:** Offline-first push-to-talk dictation for macOS that types into any app, sold as a one-time license.
@@ -84,7 +84,6 @@ One line each (the check hashes the line). Never reuse or renumber an ID; mark `
 
 Each unanswered item is a `Needs CF` task. Do not guess.
 
-- [ ] Confirm tier: MVP or Enterprise (and whether `-mvp` naming / `testing` branch apply)
 - [ ] Polar.sh PR #19 disposition (merge to `main`?) → SD-5, SD-6
 - [ ] Post the drafted cf-flow GitHub issue publicly? (draft at `/tmp/simpledictation-cf-flow-issue.md`)
 - [ ] #13: macOS 14 build of `libneedle.a` (patch minos / runtime-gate / ask Cactus)

@@ -6,7 +6,7 @@ Follows the cf-flow conventions in `/Users/cf/Projects/cf-flow` (load only what 
 ## Project
 - macOS dictation app (Swift/SwiftUI + AppKit, XcodeGen). Licensing Worker in `license/worker`, static site in `site/`.
 - Requirements: `REQUIREMENTS.md` (stable `REQ-###`, one line each). Tests trace to them: `TEST-PLAN.md`.
-- Tier is unconfirmed (Needs CF). Until answered, use MVP rules: branches `dev` and `main`, no `testing`.
+- Tier: MVP (confirmed by CF), a formalization build, not Enterprise. Branches `dev` and `main`, no `testing`; no repo rename.
 
 ## Hard rules
 - No `git push`, merge, release or deploy without CF. The public repo (`cfranci/SimpleDictation`) gets nothing posted without CF.
@@ -20,6 +20,7 @@ Follows the cf-flow conventions in `/Users/cf/Projects/cf-flow` (load only what 
 - Build: `xcodebuild -project SimpleDictation.xcodeproj -scheme SimpleDictation -configuration Release|Debug build`
 - Logic tests (hermetic, no app launch): `xcodebuild test -project SimpleDictation.xcodeproj -scheme SimpleDictationTests -destination 'platform=macOS'`
 - Worker tests: `cd license/worker && node --test purchase.test.mjs`
+- **Batch-of-5 rule:** run tests in batches of 5. If a batch fails, stop and drill into those exact 5 tests to isolate and fix before the next batch (`-only-testing:SimpleDictationTests/<Suite>/<test>()` for Swift, with the `()`, and check the reported test count since a bad filter runs 0 tests and still succeeds; `--test-name-pattern` for the worker).
 - Git LFS is required (`libneedle.a`, `*.cact`).
 - Every test carries its token: `@Test("REQ-012#a3f9 ...")` from `flow trace --token REQ-012`. Edit a requirement → rework its test in the same PR.
 

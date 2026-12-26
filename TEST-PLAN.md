@@ -1,6 +1,6 @@
 # Test plan SD-cf-flow-round-1
 
-Tier: MVP (assumed, Needs CF). One line per REQ. Tokens from `flow trace --token`.
+Tier: MVP (confirmed by CF). One line per REQ. Tokens from `flow trace --token`.
 Run: `xcodebuild test -project SimpleDictation.xcodeproj -scheme SimpleDictationTests -destination 'platform=macOS'` (run `xcodegen generate` first) and `cd license/worker && node --test purchase.test.mjs`.
 
 - REQ-001#939e | UC-2 | unit | `LicenseRulesTests::returningUserOnFirstRun` | fails before: n/a (characterizes shipped rule)
@@ -17,6 +17,14 @@ Run: `xcodebuild test -project SimpleDictation.xcodeproj -scheme SimpleDictation
 - REQ-012 | build | NOT YET COVERED | DEV/TEST icon frame not implemented; planned for round 2
 - REQ-013#a049 | release | static check | `RepoInvariantTests::deploymentTargetIsMacOS14` | fails if the target is raised
 - REQ-014#0c67 | release | file hash | `RepoInvariantTests::noticeMatchesVendoredLibrary` | fails if `libneedle.a` changes without updating NOTICE
+
+## Batch-of-5 failure isolation (CF rule)
+
+Run the suites in batches of 5 tests. If any batch of 5 has a failure, stop and drill into those exact 5 tests to isolate and fix before starting the next batch. Do not run on past a red batch.
+- Swift logic tests: `xcodebuild test ... -only-testing:SimpleDictationTests/<Suite>/<test>()` for each of the 5 tests in the batch. The trailing `()` is required: without it the filter matches 0 tests and still reports TEST SUCCEEDED. Assert the batch ran the expected count (`Test run with N tests`).
+- Worker tests: `node --test --test-name-pattern '<name>' ...` for the 5 tests in the batch.
+
+## Checks
 
 - [ ] `flow check` trace clean: no ORPHAN, STALE, SUPERSEDED. UNCOVERED: REQ-012 (warn on MVP)
 - [x] Stale or removed requirements: none this round
