@@ -604,21 +604,26 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         case "enter":
             NSLog("[SimpleDictation] External: pressing Enter")
             speechManager.pressEnter()
+        #if DEBUG
+        // Test-only commands: not reachable in release builds (issue #17).
         case "captiontest":
             NSLog("[SimpleDictation] External: caption test")
             runCaptionTest()
+        #endif
         case "settings":
             NSLog("[SimpleDictation] External: open settings")
             SettingsWindowController.shared.show()
         case "onboarding":
             NSLog("[SimpleDictation] External: open onboarding")
             OnboardingWindowController.shared.show()
+        #if DEBUG
         case "calltest":
             NSLog("[SimpleDictation] External: call mute diagnose")
             CallMuter.shared.diagnose()
         case "injecttest":
             NSLog("[SimpleDictation] External: run injection test")
             InjectionTester.shared.run()
+        #endif
         default:
             // "settings:indicator" opens Settings on that page (used for testing).
             if cmd.hasPrefix("settings:"), let page = SettingPageID(rawValue: String(cmd.dropFirst(9))) {

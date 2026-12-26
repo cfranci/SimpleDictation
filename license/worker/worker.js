@@ -387,7 +387,8 @@ async function handleAdminGenerate(req, env, cors) {
     // D1 caps batch() at 100 statements — chunk, or large generates silently fail.
     for (let i = 0; i < stmts.length; i += 100) await env.DB.batch(stmts.slice(i, i + 100));
   } catch (e) {
-    return json({ error: 'generate_failed', message: String(e).slice(0, 200) }, 500, cors);
+    console.error('generate_failed', e);
+    return json({ error: 'generate_failed', message: 'Could not generate keys.' }, 500, cors);
   }
   return json({ created: created.length, keys: created, batch, tier, max_activations: maxA }, 200, cors);
 }
@@ -687,7 +688,9 @@ export default {
 
       return json({ error: 'not_found' }, 404, cors);
     } catch (e) {
-      return json({ error: 'server_error', message: String((e && e.message) || e).slice(0, 300) }, 500, cors);
+      // Details go to the Worker log only; callers (often unauthenticated) get nothing to probe.
+      console.error('server_error', e);
+      return json({ error: 'server_error', message: 'Something went wrong. Please try again.' }, 500, cors);
     }
   },
 };

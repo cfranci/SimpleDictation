@@ -17,25 +17,23 @@ xcodebuild -project ${APP_NAME}.xcodeproj -scheme ${APP_NAME} -configuration Rel
 
 echo "==> Creating DMG..."
 
-# Clean up temp
-rm -rf /tmp/${DMG_NAME}-dmg
-mkdir -p /tmp/${DMG_NAME}-dmg
+# Private per-run staging dir, not a fixed shared /tmp path (#17)
+STAGE=$(mktemp -d)
+trap 'rm -rf "$STAGE"' EXIT
 
 # Copy app
-cp -R build/Build/Products/Release/${APP_NAME}.app /tmp/${DMG_NAME}-dmg/
+cp -R build/Build/Products/Release/${APP_NAME}.app "$STAGE/"
 
 # Clear quarantine
-xattr -cr /tmp/${DMG_NAME}-dmg/${APP_NAME}.app 2>/dev/null || true
+xattr -cr "$STAGE/${APP_NAME}.app" 2>/dev/null || true
 
 # Add Applications symlink for drag-and-drop install
-ln -s /Applications /tmp/${DMG_NAME}-dmg/Applications
+ln -s /Applications "$STAGE/Applications"
 
 # Create DMG
 rm -f ${DMG_NAME}.dmg
-hdiutil create -volname "${APP_NAME}" -srcfolder /tmp/${DMG_NAME}-dmg -ov -format UDZO ${DMG_NAME}.dmg
+hdiutil create -volname "${APP_NAME}" -srcfolder "$STAGE" -ov -format UDZO ${DMG_NAME}.dmg
 
-# Clean up temp
-rm -rf /tmp/${DMG_NAME}-dmg
 
 echo "==> Created ${DMG_NAME}.dmg ($(du -h ${DMG_NAME}.dmg | cut -f1))"
 echo "==> Done!"

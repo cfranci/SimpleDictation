@@ -45,17 +45,23 @@ echo "==> Signing the app bundle..."
 codesign --force --timestamp --options runtime --entitlements "$ENTITLEMENTS" -s "$DEVID" "$APPPATH"
 echo "==> Verifying signature..."
 codesign --verify --deep --strict --verbose=2 "$APPPATH"
+# Release gate (#17): hardened runtime must be on and library validation must not be disabled.
+codesign -dv "$APPPATH" 2>&1 | grep -q "flags=.*runtime" || { echo "ERROR: hardened runtime flag missing"; exit 1; }
+if codesign -d --entitlements - "$APPPATH" 2>/dev/null | grep -q "disable-library-validation"; then
+  echo "ERROR: disable-library-validation is set on the release build"; exit 1
+fi
 codesign -dv --verbose=4 "$APPPATH" 2>&1 | grep -iE "Authority=|TeamIdentifier|flags" | head -4
 
 # --- build the DMG from the signed app ---
 echo "==> Building DMG..."
 DMG="${APP}-${VERSION}.dmg"
-rm -rf /tmp/${APP}-dmg && mkdir -p /tmp/${APP}-dmg
-cp -R "$APPPATH" /tmp/${APP}-dmg/
-ln -s /Applications /tmp/${APP}-dmg/Applications
+STAGE=$(mktemp -d)   # private per-run staging dir, not a fixed shared /tmp path (#17)
+trap 'rm -rf "$STAGE"' EXIT
+cp -R "$APPPATH" "$STAGE/"
+ln -s /Applications "$STAGE/Applications"
 rm -f "$DMG"
-hdiutil create -volname "$APP" -srcfolder /tmp/${APP}-dmg -ov -format UDZO "$DMG"
-rm -rf /tmp/${APP}-dmg
+hdiutil create -volname "$APP" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+rm -rf "$STAGE"
 
 # --- sign the DMG itself (the .app inside is already signed) ---
 echo "==> Signing DMG..."

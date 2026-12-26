@@ -9,8 +9,9 @@
     <!-- MediaController runs AppleScript to pause Music/Spotify while dictating -->
     <key>com.apple.security.automation.apple-events</key>
     <true/>
-    <!-- Load the bundled WhisperKit / Moonshine frameworks + static Needle lib -->
-    <key>com.apple.security.cs.disable-library-validation</key>
-    <true/>
+    <!-- Library validation stays ON (issue #17; the bypass key is deliberately absent):
+         WhisperKit, Moonshine and Needle are statically linked; the only embedded
+         dylib is Apple's libswiftCompatibilitySpan, which notarize-dmg.sh re-signs
+         with the same Developer ID, so it passes validation. -->
 </dict>
 </plist>
