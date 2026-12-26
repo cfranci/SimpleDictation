@@ -7,9 +7,21 @@ License:   Apache License 2.0 (full text in ./LICENSE). The upstream README
            (checked 2026-12-25) states the license covers the prebuilt runtime
            binaries and the Needle, Whistle and Mirage weights as well as source.
 
-Provenance gap: the exact upstream commit and build recipe used to produce this
-libneedle.a was not recorded when it was added (commit 222bf91, 2026-10-15).
-Issue #13 asks for a rebuild with a macOS 14 deployment target; record the source
-commit here when that happens.
+Provenance (recorded 2026-12-26):
+  File:      Vendor/Needle/libneedle.a (added in commit 222bf91, 2026-10-15)
+  sha256:    c1b955778dcb79c92efaf5606f94e9d3a4ed85e093096b41e502bc9748a90614
+  Contents:  one object, needle.cpp.o (arm64 Mach-O)
+  Build:     LC_BUILD_VERSION platform MACOS, minos 26.0, sdk 27.0
+             (read with vtool -show-build; not modified)
+  Source:    The exact upstream commit and build flags were not recorded when
+             the library was added, and cannot be reconstructed: upstream
+             published this runtime as a prebuilt binary only. The old repo
+             cactus-compute/needle now holds just a "moved" README, and
+             cactus-compute/cactus (checked at 6712734, 2026-12-23) contains
+             no C++ source for the engine; it downloads prebuilt engine
+             binaries. Its current macos-arm64 libcactus.a (engine 4.2.2) has
+             minos 27.2 and a renamed cactus_* API, so it is not a drop-in.
+  Issue #13: the app targets macOS 14, but this library is stamped minos 26.0
+             and could not be rebuilt for 14.0 from source. Not rewritten.
 
 No modifications have been made to the library or the model by this project.
