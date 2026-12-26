@@ -1,0 +1,15 @@
+Needle (Cactus Compute), vendored here as libneedle.a + needle.h, and the
+Whistle model Resources/whistle.cact.
+
+Upstream:  https://github.com/cactus-compute/needle (moved to
+           https://github.com/cactus-compute/cactus)
+License:   Apache License 2.0 (full text in ./LICENSE). The upstream README
+           (checked 2026-12-25) states the license covers the prebuilt runtime
+           binaries and the Needle, Whistle and Mirage weights as well as source.
+
+Provenance gap: the exact upstream commit and build recipe used to produce this
+libneedle.a was not recorded when it was added (commit 222bf91, 2026-10-15).
+Issue #13 asks for a rebuild with a macOS 14 deployment target; record the source
+commit here when that happens.
+
+No modifications have been made to the library or the model by this project.

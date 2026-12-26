@@ -110,6 +110,10 @@ SimpleDictation also includes clipboard history. The last 10 things you copied a
 - **Auto-fallback** to Apple Speech while models download
 - **Model management** with download progress notifications
 
+## Third-party software
+
+The Whistle engine is Cactus Needle (Apache-2.0). Licenses and attributions for everything bundled are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and `Vendor/Needle/`.
+
 ## Rebuilding
 
 If you pull updates:
