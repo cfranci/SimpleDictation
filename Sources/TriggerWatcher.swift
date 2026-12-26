@@ -21,11 +21,22 @@ final class TriggerWatcher {
         self.onCommand = onCommand
 
         let dir = (path as NSString).deletingLastPathComponent
-        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-        if !FileManager.default.fileExists(atPath: path) {
-            FileManager.default.createFile(atPath: path, contents: nil)
-        }
+        try? FileManager.default.createDirectory(
+            atPath: dir, withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700])
+        TriggerWatcher.lockDown(dir: dir, file: path)
         arm()
+    }
+
+    /// Owner-only access: directory 0700, trigger file 0600 (created if missing).
+    /// Also tightens a pre-existing, more permissive install on every launch.
+    private static func lockDown(dir: String, file: String) {
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: file) {
+            fm.createFile(atPath: file, contents: nil, attributes: [.posixPermissions: 0o600])
+        }
+        try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir)
+        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file)
     }
 
     private func arm() {
@@ -55,7 +66,7 @@ final class TriggerWatcher {
             if self.fd >= 0 { close(self.fd); self.fd = -1 }
             // Recreate the file if it's gone, then re-arm
             if !FileManager.default.fileExists(atPath: self.path) {
-                FileManager.default.createFile(atPath: self.path, contents: nil)
+                TriggerWatcher.lockDown(dir: (self.path as NSString).deletingLastPathComponent, file: self.path)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.arm() }
         }

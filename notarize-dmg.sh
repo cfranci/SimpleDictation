@@ -46,7 +46,9 @@ codesign --force --timestamp --options runtime --entitlements "$ENTITLEMENTS" -s
 echo "==> Verifying signature..."
 codesign --verify --deep --strict --verbose=2 "$APPPATH"
 # Release gate (#17): hardened runtime must be on and library validation must not be disabled.
-codesign -dv "$APPPATH" 2>&1 | grep -q "flags=.*runtime" || { echo "ERROR: hardened runtime flag missing"; exit 1; }
+# Must be exactly flags=0x10000(runtime) per `codesign -dv --verbose=4`, checked BEFORE notarization.
+CSINFO=$(codesign -dv --verbose=4 "$APPPATH" 2>&1)
+echo "$CSINFO" | grep -qF "flags=0x10000(runtime)" || { echo "ERROR: expected flags=0x10000(runtime), got: $(echo "$CSINFO" | grep -E '^CodeDirectory' )"; exit 1; }
 if codesign -d --entitlements - "$APPPATH" 2>/dev/null | grep -q "disable-library-validation"; then
   echo "ERROR: disable-library-validation is set on the release build"; exit 1
 fi
