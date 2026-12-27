@@ -163,6 +163,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         statusBarController = StatusBarController(speechManager: speechManager!)
+        statusBarController?.onOpenSettings = { SettingsWindowController.shared.show() }
+        statusBarController?.onOpenOnboarding = { OnboardingWindowController.shared.show() }
         statusBarController?.onModifiersChanged = { [weak self] (modifiers: Set<String>) in
             self?.enabledModifiers = modifiers
         }

@@ -1,12 +1,13 @@
 #!/usr/bin/env swift
 // make_contactsheet.swift — composites icon variants into a labeled contact sheet
-// Usage: swift /Users/cf/Projects/SimpleDictation/tools/make_contactsheet.swift
+// Usage: swift tools/icons/make_contactsheet.swift
 
 import AppKit
 import Foundation
 
-let outputDir = "/Users/cf/Projects/SimpleDictation/tools/icon-variants"
-let currentIcon = "/Users/cf/Projects/SimpleDictation/icon_1024.png"
+let repoRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
+let outputDir = repoRoot + "/tools/icon-variants"
+let currentIcon = repoRoot + "/icon_1024.png"
 
 struct IconEntry {
     let path: String

@@ -241,6 +241,7 @@ final = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
 final.paste(img, (0, 0))
 final.putalpha(sq_mask)
 
-out_path = "/Users/cf/Projects/SimpleDictation/icon_1024.png"
+import os
+out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "icon_1024.png")
 final.save(out_path, "PNG")
 print(f"Saved {out_path}")

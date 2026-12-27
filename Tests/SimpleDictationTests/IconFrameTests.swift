@@ -106,4 +106,18 @@ struct IconFrameTests {
         #expect(bad.status != 0)
         #expect(try sha(bad.icon) == sha(Self.prod))
     }
+
+    @Test("REQ-012#0370 icon tools live in tools/icons and never write into another checkout")
+    func iconToolsAreSelfContained() throws {
+        let dir = Self.url("tools/icons")
+        let names = try FileManager.default.subpathsOfDirectory(atPath: dir.path)
+            .filter { $0.hasSuffix(".swift") || $0.hasSuffix(".py") || $0.hasSuffix(".sh") }
+        #expect(names.count >= 7, "expected the icon generators under tools/icons, found \(names)")
+        for n in names {
+            let text = try String(contentsOf: dir.appendingPathComponent(n), encoding: .utf8)
+            #expect(!text.contains("/Users/"), "\(n) hardcodes a user path")
+        }
+        #expect(!FileManager.default.fileExists(atPath: Self.url("generate_icon.py").path), "stray root-level icon script")
+        #expect(FileManager.default.fileExists(atPath: Self.url("tools/icons/README.md").path))
+    }
 }

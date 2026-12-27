@@ -24,3 +24,20 @@ struct DotPreview: View {
         }
     }
 }
+
+/// Hosts the real floating-indicator view, so the preview is drawn by the exact
+/// code that draws the indicator on screen: ring, mic glyph, opacity and all.
+struct IndicatorPreview: NSViewRepresentable {
+    var recording: Bool
+    var phase: CGFloat
+    var level: CGFloat
+
+    func makeNSView(context: Context) -> MicPillView { MicPillView(frame: .zero) }
+
+    func updateNSView(_ view: MicPillView, context: Context) {
+        view.isRecording = recording
+        view.effectPhase = phase
+        view.audioLevel = recording ? level : 0
+        view.needsDisplay = true
+    }
+}

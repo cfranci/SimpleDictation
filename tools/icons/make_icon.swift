@@ -1,6 +1,6 @@
 #!/usr/bin/env swift
 // make_icon.swift — generates SimpleDictation app icon (1024x1024)
-// Usage: swift /Users/cf/Projects/SimpleDictation/tools/make_icon.swift
+// Usage: swift tools/icons/make_icon.swift   (writes icon_1024.png at the repo root)
 
 import AppKit
 import CoreGraphics
@@ -215,7 +215,8 @@ guard let pngData = bitmapRep.representation(using: .png, properties: [:]) else 
     exit(1)
 }
 
-let outputPath = "/Users/cf/Projects/SimpleDictation/icon_1024.png"
+let repoRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
+let outputPath = repoRoot + "/icon_1024.png"
 do {
     try pngData.write(to: URL(fileURLWithPath: outputPath))
     print("Written: \(outputPath) (\(pngData.count) bytes)")

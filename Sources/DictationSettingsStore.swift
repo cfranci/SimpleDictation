@@ -12,7 +12,7 @@ final class DictationSettingsStore: ObservableObject {
     private let cap = CaptionOverlayController.shared
 
     weak var speechManager: SpeechManager?
-    weak var statusBar: StatusBarController?
+    weak var statusBar: StatusBarControlling?
     private var suppress = false
 
     // Recognition
@@ -149,9 +149,9 @@ final class DictationSettingsStore: ObservableObject {
         statusBar?.onModifiersChanged?(set)
     }
 
-    /// Called from AppDelegate once the live controllers exist: wire references and
+    /// Called from the app delegate once the live controllers exist: wire references and
     /// seed the values that only they know (mic, enabled, locale, incremental).
-    func configure(speechManager: SpeechManager, statusBar: StatusBarController) {
+    func configure(speechManager: SpeechManager, statusBar: StatusBarControlling) {
         self.speechManager = speechManager
         self.statusBar = statusBar
         suppress = true

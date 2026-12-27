@@ -102,6 +102,8 @@ html = ('<!doctype html><html><head><meta charset="utf-8">'
         '<style>html,body{margin:0;padding:0;background:transparent}</style></head>'
         f'<body>{svg}</body></html>')
 
-with open("tools/icon.html", "w") as f: f.write(html)
-with open("tools/icon.svg", "w") as f: f.write(svg)
+import os
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+with open(os.path.join(ROOT, "tools/icon.html"), "w") as f: f.write(html)
+with open(os.path.join(ROOT, "tools/icon.svg"), "w") as f: f.write(svg)
 print("wrote tools/icon.html + tools/icon.svg")

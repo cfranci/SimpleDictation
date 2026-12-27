@@ -2,7 +2,7 @@ import Cocoa
 import Combine
 import UniformTypeIdentifiers
 
-class StatusBarController: NSObject {
+class StatusBarController: NSObject, StatusBarControlling {
     private(set) var statusItem: NSStatusItem!
     private(set) var menu: NSMenu!
     private var speechManager: SpeechManager
@@ -21,7 +21,7 @@ class StatusBarController: NSObject {
     private var globalMouseMonitor: Any?
     private var localMouseMonitor: Any?
 
-    // Callbacks for AppDelegate to wire up
+    // Callbacks for the app delegate to wire up
     var onStartRecording: (() -> Void)?
     var onStopRecording: (() -> Void)?
     var onEnterPressed: (() -> Void)?
@@ -49,6 +49,9 @@ class StatusBarController: NSObject {
     }
 
     var onEnabledChanged: ((Bool) -> Void)?
+    /// Wired by the app delegate so the menu does not depend on the settings/onboarding windows.
+    var onOpenSettings: (() -> Void)?
+    var onOpenOnboarding: (() -> Void)?
 
     var isRecording: Bool = false {
         didSet {
@@ -852,24 +855,12 @@ class StatusBarController: NSObject {
     }
 
     private func clipboardPreview(_ text: String) -> String {
-        StatusBarController.clipboardPreview(text, length: previewLength)
+        ClipboardPreview.format(text, length: previewLength)
     }
 
     /// One-line label for a history item. A long item shows its beginning,
     /// then "...", then its last two words, because the ending is what tells
     /// two similar pastes apart.
-    static func clipboardPreview(_ text: String, length: Int) -> String {
-        let oneLine = text.components(separatedBy: .whitespacesAndNewlines)
-            .filter { !$0.isEmpty }.joined(separator: " ")
-        if oneLine.count <= length { return oneLine }
-        var tail = oneLine.split(separator: " ").suffix(2).joined(separator: " ")
-        // One very long last "word" (a URL, a path) must not eat the whole label.
-        let maxTail = max(8, length / 2)
-        if tail.count > maxTail { tail = String(tail.suffix(maxTail)) }
-        let headLength = max(8, length - tail.count)
-        let head = String(oneLine.prefix(headLength)).trimmingCharacters(in: .whitespaces)
-        return head + " ... " + tail
-    }
 
     private func updateClipboardMenu() {
         guard let headerIndex = menu.items.firstIndex(where: { $0.tag == 300 }) else { return }
@@ -1112,11 +1103,11 @@ class StatusBarController: NSObject {
     }
 
     @objc private func openSettings() {
-        SettingsWindowController.shared.show()
+        onOpenSettings?()
     }
 
     @objc private func openOnboarding() {
-        OnboardingWindowController.shared.show()
+        onOpenOnboarding?()
     }
 
     @objc private func quitApp() {

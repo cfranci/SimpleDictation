@@ -17,12 +17,12 @@ node_modules/
 # Local AI tooling state
 .grok/
 
-# Icon generator intermediates (keep tools/make_icon.py, drop its renders)
+# Icon generator intermediates (keep tools/icons/make_icon.py, drop its renders)
 tools/icon.html
 tools/icon.svg
 tools/icon_1024.png
 tools/AppIcon.iconset/
 
-# Icon generator output (keep the tools/make_*.swift scripts, drop their renders)
+# Icon generator output (keep the tools/icons/make_*.swift scripts, drop their renders)
 AppIcon.iconset/
 tools/icon-variants/

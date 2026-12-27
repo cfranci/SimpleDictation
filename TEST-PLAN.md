@@ -14,9 +14,10 @@ Run: `xcodebuild test -project SimpleDictation.xcodeproj -scheme SimpleDictation
 - REQ-009#0c71 | UC-1 | script | `RepoInvariantTests::logHygieneScriptPasses` (runs `tools/check-log-hygiene.sh`) | fails if a `/tmp` path or unredacted transcript log is added
 - REQ-010#973e | release | static check of script | `RepoInvariantTests::notarizeScriptGatesOnRuntimeFlag` | fails if the exact flag gate is removed or moved after `notarytool submit`
 - REQ-011#3b88 | UC-3 | worker integration | `license/worker/purchase.test.mjs` "bad signature, another product, and test mode do not mint a key" | existing test, token comment added
-- REQ-012#0370 | build | unit (real icns + build-phase script on temp bundles) | `IconFrameTests::framedIconsDifferFromProduction`, `::borderPixelsAreVisible`, `::nonReleaseBuildsAreFramed`, `::releaseStaysUnframed`, `::rejectsUnknownEnvironmentName` | fails before: no framed icons or phase existed; Release unchanged is asserted byte-for-byte
+- REQ-012#0370 | build | unit (real icns + build-phase script on temp bundles) | `IconFrameTests::framedIconsDifferFromProduction`, `::borderPixelsAreVisible`, `::nonReleaseBuildsAreFramed`, `::releaseStaysUnframed`, `::rejectsUnknownEnvironmentName`, `::iconToolsAreSelfContained` | fails before: no framed icons or phase existed; Release unchanged is asserted byte-for-byte
 - REQ-013#a049 | release | static check | `RepoInvariantTests::deploymentTargetIsMacOS14` | fails if the target is raised
 - REQ-014#0c67 | release | file hash | `RepoInvariantTests::noticeMatchesVendoredLibrary` | fails if `libneedle.a` changes without updating NOTICE
+- REQ-015#1c07 | UC-1 | unit | `ClipboardPreviewTests::shortEntryIsCollapsed`, `::longEntryKeepsHeadAndTail`, `::longLastWordIsTruncated` | characterizes shipped rule (moved out of the menu-bar controller in Round 3 unchanged)
 
 ## Batch-of-5 failure isolation (CF rule)
 

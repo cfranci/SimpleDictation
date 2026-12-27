@@ -1,8 +1,8 @@
 #!/usr/bin/env swift
 // make_env_icon.swift — overlays a visible, labeled border frame on the app icon
 // for non-production builds (REQ-012). Unframed icon = production.
-// Usage: swift tools/make_env_icon.swift <base.png> <LABEL> <RRGGBB> <out.png>
-// Geometry matches tools/make_icon.swift: 1024 canvas, 824 squircle art, radius 185.
+// Usage: swift tools/icons/make_env_icon.swift <base.png> <LABEL> <RRGGBB> <out.png>
+// Geometry matches tools/icons/make_icon.swift: 1024 canvas, 824 squircle art, radius 185.
 
 import AppKit
 import CoreGraphics

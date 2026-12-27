@@ -19,6 +19,6 @@ fi
 
 ENVNAME="${SD_BUILD_ENV:-DEV}"
 case "$ENVNAME" in DEV|TEST) ;; *) echo "error: SD_BUILD_ENV must be DEV or TEST, got '$ENVNAME'" >&2; exit 1;; esac
-[ -f "$DIR/AppIcon-$ENVNAME.icns" ] || { echo "error: missing $DIR/AppIcon-$ENVNAME.icns (run tools/make_env_icons.sh)" >&2; exit 1; }
+[ -f "$DIR/AppIcon-$ENVNAME.icns" ] || { echo "error: missing $DIR/AppIcon-$ENVNAME.icns (run tools/icons/make_env_icons.sh)" >&2; exit 1; }
 cp "$DIR/AppIcon-$ENVNAME.icns" "$ICON"
 echo "$CONFIGURATION: applied $ENVNAME icon frame"

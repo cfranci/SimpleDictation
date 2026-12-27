@@ -172,18 +172,18 @@ final class LicenseManager: ObservableObject {
     // MARK: Grandfather — pre-2.0 free users are licensed forever, no nag ever.
     //
     // Uses only keys WRITTEN on real v1.x use. dictationEngine is EXCLUDED: it defaults
-    // to "apple" and is only persisted on change (AppDelegate.swift:31-32), so a returning
+    // to "apple" and is only persisted on change (app delegate, line 31-32), so a returning
     // user who never switched engines would not have it. These five are written by real use:
-    //   enabledModifiers        (AppDelegate.swift:27, toggleModifier)
-    //   incrementalMode         (AppDelegate.swift:120)
-    //   clipboardCyclingEnabled (read AppDelegate.swift:327; written by toggle)
+    //   enabledModifiers        (app delegate, line 27, toggleModifier)
+    //   incrementalMode         (app delegate, line 120)
+    //   clipboardCyclingEnabled (read app delegate, line 327; written by toggle)
     //   floatingMicSize         (StatusBarController.swift:560, setIconSize)
     //   dictationLocale         (StatusBarController.swift:442, selectLanguage)
     //
     // Decided ONCE, the first time 2.0 runs, and never asked again. 2.0 itself
     // writes these preferences during ordinary use, so re-checking on every
     // launch (as this did) made any trial user licensed forever the first time
-    // they changed a setting and relaunched. AppDelegate creates this object
+    // they changed a setting and relaunched. The app delegate creates this object
     // before anything else at launch so nothing has been written yet.
     private func detectGrandfather() {
         guard !defaults.bool(forKey: grandfatherKey) else { return }

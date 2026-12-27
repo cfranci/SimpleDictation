@@ -77,6 +77,7 @@ targets:
       - Sources/TranscriptRules.swift
       - Sources/Base32.swift
       - Sources/TriggerWatcher.swift
+      - Sources/ClipboardPreview.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.simpledictation.tests

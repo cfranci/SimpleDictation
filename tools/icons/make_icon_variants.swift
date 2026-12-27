@@ -1,8 +1,8 @@
 #!/usr/bin/env swift
 // make_icon_variants.swift — generates 6 distinct app icon variants for SimpleDictation
-// Usage: swift /Users/cf/Projects/SimpleDictation/tools/make_icon_variants.swift
+// Usage: swift tools/icons/make_icon_variants.swift
 //
-// Output: /Users/cf/Projects/SimpleDictation/tools/icon-variants/variant{1-6}-*.png
+// Output: tools/icon-variants/variant{1-6}-*.png
 
 import AppKit
 import CoreGraphics
@@ -19,7 +19,8 @@ let circleR: CGFloat = circleD / 2
 let centerX = canvasSize / 2
 let centerY = canvasSize / 2
 
-let outputDir = "/Users/cf/Projects/SimpleDictation/tools/icon-variants"
+let repoRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
+let outputDir = repoRoot + "/tools/icon-variants"
 
 // MARK: - Helpers
 
