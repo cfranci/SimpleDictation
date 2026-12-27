@@ -27,7 +27,7 @@ Run the suites in batches of 5 tests. If any batch of 5 has a failure, stop and 
 
 ## Checks
 
-- [ ] `flow check` trace clean: no ORPHAN, STALE, SUPERSEDED. UNCOVERED: none
+- [x] `flow trace` clean: no ORPHAN, STALE, SUPERSEDED. UNCOVERED: none. Remaining `flow check` findings: LIVE-URL lint on mocked fixture URLs in `license/worker/purchase.test.mjs` (false positives, requests never leave the process), and "diff over 800 lines" (the branch is 25 commits ahead of `origin/dev`; split on merge is CF's call)
 - [x] Stale or removed requirements: none this round
 - [ ] Bug: n/a
-- [ ] Manual (permissions/hardware): mic, Accessibility and Input Monitoring grants; real dictation into a focused app; hold-key latency feel; run on a real macOS 14 machine (#13)
+- [ ] Manual (permissions/hardware; also menu-bar menu items and speech engines after the Round 2/4 file splits, which have no automated coverage): mic, Accessibility and Input Monitoring grants; real dictation into a focused app; hold-key latency feel; run on a real macOS 14 machine (#13)
