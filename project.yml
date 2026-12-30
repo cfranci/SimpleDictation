@@ -53,6 +53,9 @@ targets:
         OTHER_LDFLAGS: ["$(inherited)", "-lneedle", "-lc++"]
     entitlements:
       path: SimpleDictation.entitlements
+      properties:
+        com.apple.security.device.audio-input: true
+        com.apple.security.automation.apple-events: true
     # REQ-012: non-Release builds get a labeled DEV (or TEST via SD_BUILD_ENV=TEST)
     # border frame on the app icon; Release keeps the unframed production icon.
     postBuildScripts:
