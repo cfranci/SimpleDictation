@@ -6,21 +6,52 @@ import CoreAudio
 
 extension SpeechManager {
 
+    /// Reads the current mic and speech permissions and only asks macOS for the
+    /// ones that are still undecided. Safe to call on every hotkey press: a
+    /// granted permission is just reflected, and a denied one never re-prompts
+    /// (macOS shows its dialog once; after that the switch lives in Settings).
     func checkAuthorization() {
-        NSLog("[SimpleDictation] Checking authorization...")
-        AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
-            NSLog("[SimpleDictation] Microphone access: %d", granted)
-            guard granted else {
-                DispatchQueue.main.async { self?.isAuthorized = false }
+        let mic = AVCaptureDevice.authorizationStatus(for: .audio)
+        let speech = SFSpeechRecognizer.authorizationStatus()
+        NSLog("[SimpleDictation] Checking authorization (mic=%d speech=%d)", mic.rawValue, speech.rawValue)
+
+        switch (mic, speech) {
+        case (.authorized, .authorized):
+            DispatchQueue.main.async { self.isAuthorized = true }
+        case (.denied, _), (.restricted, _), (_, .denied), (_, .restricted):
+            DispatchQueue.main.async { self.isAuthorized = false }
+            notifyPermissionDeniedOnce(micDenied: mic == .denied || mic == .restricted)
+        default:
+            requestUndecidedPermissions()
+        }
+    }
+
+    private func requestUndecidedPermissions() {
+        let askSpeech = { [weak self] in
+            guard SFSpeechRecognizer.authorizationStatus() == .notDetermined else {
+                DispatchQueue.main.async {
+                    self?.isAuthorized = (SFSpeechRecognizer.authorizationStatus() == .authorized)
+                }
                 return
             }
             SFSpeechRecognizer.requestAuthorization { status in
-                NSLog("[SimpleDictation] Speech recognition status: %d", status.rawValue)
-                DispatchQueue.main.async {
-                    self?.isAuthorized = (status == .authorized)
-                    NSLog("[SimpleDictation] isAuthorized set to: %d", self?.isAuthorized ?? false)
-                }
+                DispatchQueue.main.async { self?.isAuthorized = (status == .authorized) }
             }
+        }
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined else { askSpeech(); return }
+        AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+            guard granted else { DispatchQueue.main.async { self?.isAuthorized = false }; return }
+            askSpeech()
+        }
+    }
+
+    /// Opens the right Settings pane once per launch instead of on every press.
+    private func notifyPermissionDeniedOnce(micDenied: Bool) {
+        guard !SpeechManager.permissionNudgeShown else { return }
+        SpeechManager.permissionNudgeShown = true
+        let pane = micDenied ? "Privacy_Microphone" : "Privacy_SpeechRecognition"
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
+            DispatchQueue.main.async { NSWorkspace.shared.open(url) }
         }
     }
 
@@ -69,6 +100,14 @@ extension SpeechManager {
         }
 
         availableMics = mics
+        // A saved pick can go stale: the device it names (e.g. AirPods Max)
+        // may be disconnected, leaving selectedMicID pointing at a device
+        // that no longer exists. Drop a stale selection so the restore below
+        // runs instead of silently recording from nothing.
+        if selectedMicID != 0 && !mics.contains(where: { $0.id == selectedMicID }) {
+            slog("Mic: selected device \(selectedMicID) is gone, re-resolving")
+            selectedMicID = 0
+        }
         if selectedMicID == 0 {
             // Restore the mic the user picked (by UID: device IDs change across
             // launches). With no saved pick, follow the system default input
@@ -124,19 +163,27 @@ extension SpeechManager {
         return id
     }
 
-    func setInputDevice(_ deviceID: AudioDeviceID) {
+    /// Sets the system default input device. Returns false (and logs) if the
+    /// device is gone, so callers don't assume the pick took effect.
+    @discardableResult
+    func setInputDevice(_ deviceID: AudioDeviceID) -> Bool {
         var deviceID = deviceID
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDefaultInputDevice,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
-        AudioObjectSetPropertyData(
+        let status = AudioObjectSetPropertyData(
             AudioObjectID(kAudioObjectSystemObject),
             &address,
             0, nil,
             UInt32(MemoryLayout<AudioDeviceID>.size),
             &deviceID
         )
+        if status != noErr {
+            slog("Mic: setInputDevice(\(deviceID)) failed (status \(status))")
+            return false
+        }
+        return true
     }
 }

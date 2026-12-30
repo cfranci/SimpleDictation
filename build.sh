@@ -32,7 +32,7 @@ REL="build/Build/Products/Release/SimpleDictation.app"
 IDENTITY="Apple Development: Created via API (K3RDH3LM7F)"
 if security find-identity -v -p codesigning | grep -q "$IDENTITY"; then
   echo "==> Signing with stable identity ($IDENTITY)..."
-  codesign --force --deep --sign "$IDENTITY" --entitlements SimpleDictation.entitlements "$REL"
+  codesign --force --deep --sign "$IDENTITY" --options runtime --entitlements SimpleDictation.entitlements "$REL"
 else
   echo "==> WARNING: stable identity not found; leaving ad-hoc signature."
   echo "    Accessibility will need re-granting after this build."

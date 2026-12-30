@@ -45,7 +45,7 @@ targets:
         CODE_SIGNING_REQUIRED: YES
         CODE_SIGNING_ALLOWED: YES
         LD_RUNPATH_SEARCH_PATHS: "@executable_path/../Frameworks"
-        ENABLE_HARDENED_RUNTIME: NO
+        ENABLE_HARDENED_RUNTIME: YES
         # Cactus Needle / Whistle on-device STT engine (static C++ lib + C header)
         SWIFT_OBJC_BRIDGING_HEADER: Vendor/Needle/NeedleBridge.h
         HEADER_SEARCH_PATHS: ["$(inherited)", "$(SRCROOT)/Vendor/Needle"]

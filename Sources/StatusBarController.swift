@@ -223,6 +223,11 @@ class StatusBarController: NSObject, StatusBarControlling {
         recreateStatusItem()
     }
 
+    @objc func toggleMenuBarIcon(_ sender: NSMenuItem) {
+        showMenuBarIcon.toggle()
+        sender.state = showMenuBarIcon ? .on : .off
+    }
+
     var onClipboardCyclingChanged: ((Bool) -> Void)?
 
 

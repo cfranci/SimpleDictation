@@ -314,6 +314,11 @@ extension StatusBarController {
         resetBarItem.target = self
         menu.addItem(resetBarItem)
 
+        let showBarItem = NSMenuItem(title: "Menu Bar Icon", action: #selector(toggleMenuBarIcon(_:)), keyEquivalent: "")
+        showBarItem.target = self
+        showBarItem.state = showMenuBarIcon ? .on : .off
+        menu.addItem(showBarItem)
+
         menu.addItem(NSMenuItem.separator())
 
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
