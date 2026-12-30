@@ -26,21 +26,39 @@ extension SpeechManager {
         }
     }
 
+    /// True while a mic/speech requestAccess callback is outstanding.
+    private var authRequestInFlight = false
+
     private func requestUndecidedPermissions() {
+        // One prompt at a time: while a request is outstanding the status is
+        // still .notDetermined, so rapid hotkey presses must not stack dialogs.
+        // The flag clears only in the request callbacks, not on return.
+        guard !authRequestInFlight else { return }
+        authRequestInFlight = true
         let askSpeech = { [weak self] in
+            guard let self else { return }
             guard SFSpeechRecognizer.authorizationStatus() == .notDetermined else {
                 DispatchQueue.main.async {
-                    self?.isAuthorized = (SFSpeechRecognizer.authorizationStatus() == .authorized)
+                    self.isAuthorized = (SFSpeechRecognizer.authorizationStatus() == .authorized)
                 }
                 return
             }
             SFSpeechRecognizer.requestAuthorization { status in
-                DispatchQueue.main.async { self?.isAuthorized = (status == .authorized) }
+                self.authRequestInFlight = false
+                DispatchQueue.main.async { self.isAuthorized = (status == .authorized) }
             }
         }
-        guard AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined else { askSpeech(); return }
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined else {
+            askSpeech()
+            return
+        }
         AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
-            guard granted else { DispatchQueue.main.async { self?.isAuthorized = false }; return }
+            guard let self else { return }
+            guard granted else {
+                self.authRequestInFlight = false
+                DispatchQueue.main.async { self.isAuthorized = false }
+                return
+            }
             askSpeech()
         }
     }
