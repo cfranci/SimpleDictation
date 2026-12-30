@@ -16,6 +16,8 @@ class SpeechManager: NSObject, ObservableObject, SFSpeechRecognizerDelegate {
     @Published var isAuthorized: Bool = false
     /// Set once the denied-permission Settings nudge has opened this launch.
     static var permissionNudgeShown = false
+    /// True while a mic/speech requestAccess callback is outstanding.
+    var authRequestInFlight = false
     @Published var availableMics: [AudioDeviceInfo] = []
     @Published var selectedMicID: AudioDeviceID = 0
     @Published var currentLocale: String = "en-US"

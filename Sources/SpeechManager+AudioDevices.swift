@@ -26,9 +26,6 @@ extension SpeechManager {
         }
     }
 
-    /// True while a mic/speech requestAccess callback is outstanding.
-    private var authRequestInFlight = false
-
     private func requestUndecidedPermissions() {
         // One prompt at a time: while a request is outstanding the status is
         // still .notDetermined, so rapid hotkey presses must not stack dialogs.
